@@ -130,13 +130,31 @@ install -m 0644 "${SCRIPT_DIR}/bayou-payments.service" \
     /etc/systemd/system/bayou-payments.service
 
 previous_release="$(readlink -f /opt/bayou/current 2>/dev/null || true)"
+restart_services()
+{
+    # Accounts fetches the catalog at startup. Type=simple reports the card
+    # server as started before it has opened its TLS listener.
+    systemctl restart bayou-cardserver || return 1
+    for attempt in {1..15}; do
+        if timeout 3 openssl s_client -connect 127.0.0.1:55004 \
+            -servername "${TLS_SERVER_NAME}" -CAfile "${TLS_DIR}/ca.pem" \
+            -verify_return_error </dev/null >/dev/null 2>&1; then
+            systemctl restart bayou-accounts bayou-gameserver bayou-matchmaking
+            return $?
+        fi
+        sleep 1
+    done
+    echo "Card server did not become ready on port 55004."
+    return 1
+}
+
 rollback_release()
 {
     echo "TLS deployment health check failed; restoring ${previous_release:-the previous service state}."
     if [[ -n "${previous_release}" && -d "${previous_release}" ]]; then
         ln -sfn "${previous_release}" /opt/bayou/current
         systemctl daemon-reload
-        systemctl restart "${SERVICE_UNITS[@]}" || true
+        restart_services || true
     else
         systemctl stop "${SERVICE_UNITS[@]}" || true
     fi
@@ -145,7 +163,7 @@ rollback_release()
 ln -sfn "${RELEASE_DIR}" /opt/bayou/current
 systemctl daemon-reload
 systemctl enable "${SERVICE_UNITS[@]}"
-if ! systemctl restart "${SERVICE_UNITS[@]}"; then
+if ! restart_services; then
     rollback_release
     exit 1
 fi
