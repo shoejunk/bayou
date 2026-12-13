@@ -283,7 +283,7 @@ inline bool isSupportedPassive(std::string_view name)
     const auto key = passiveKey(name);
     for (const auto* supported : {"bind", "bodyguard", "bristle", "chrysalis", "evacuate",
          "foresight", "intercept", "relentless", "reveal", "shelter", "swarm", "trail", "traces", "undying",
-         "rot aura", "dematerialize", "fly", "flying", "rescue"})
+         "rot aura", "dematerialize", "fly", "flying", "rescue", "berserk", "dive attack", "timber"})
         if (key == supported) return true;
     return false;
 }
@@ -482,13 +482,13 @@ inline void writeCard(sf::Packet& packet, const Card& input, bool includesSlow =
         std::erase_if(card.passives, [](const auto& name) { return passiveKey(name)=="traces"; });
     if (includesAbilities && !includesPassives)
     {
-        // Schema 14 predates this ability kind and rejects its Definition.
-        if (card.activatedAbility && card.activatedAbility->kind == "corrupt the ground")
+        // Schema 14 predates these ability kinds and rejects its Definition.
+        if (card.activatedAbility && (card.activatedAbility->kind == "corrupt the ground" || card.activatedAbility->kind == "blast"))
         {
             card.activatedAbility.reset();
             card.activatedAbilityName.clear();
         }
-        if (card.sacrificeAbility && card.sacrificeAbility->kind == "corrupt the ground")
+        if (card.sacrificeAbility && (card.sacrificeAbility->kind == "corrupt the ground" || card.sacrificeAbility->kind == "blast"))
         {
             card.sacrificeAbility.reset();
             card.sacrificeAbilityName.clear();

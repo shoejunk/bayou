@@ -1031,9 +1031,11 @@ private:
             else if (const Piece* occupant=pieceById(result.placement.hiddenOccupantId))
                 hiddenAbilityCollisionName=occupant->name;
         }
-        else if (ability == "shriek")
+        else if (ability == "shriek" || ability == "blast")
         {
-            const auto assignments = applyShriek(pieces, abilitySource, rng);
+            const auto assignments = ability == "blast"
+                ? applyBlast(pieces, abilitySource, rng)
+                : applyShriek(pieces, abilitySource, rng);
             for (const DamageAssignment& assignment : assignments)
             {
                 if (Piece* victim = pieceById(assignment.pieceId); victim && victim->health <= 0)

@@ -339,7 +339,8 @@ GameCard blackthornCard(std::string_view title)
     if (title == "Thaeron Baelstone")
     {
         GameCard card = baseCard(title, "Hero", 0, 70, 2, {"Arcane", "Civilized", "Corrupt"});
-        card.ability = "command";
+        card.ability = "power boost";
+        card.abilityLabels = {"Rally"};
         card.actions = {action("Knife Stab", MovePattern::Omni, 1, 1, true, true, 1)};
         return card;
     }
@@ -349,6 +350,9 @@ GameCard blackthornCard(std::string_view title)
         ActionProfile strike = action(
             "Entangling Lunge", MovePattern::Diag, 1, 2, true, true, 1);
         strike.statusTurns = 2;
+        card.ability = "corrupt the ground";
+        card.abilityStrength = 1;
+        card.abilityLabels = {"Blight"};
         card.actions = {strike};
         return card;
     }
@@ -357,6 +361,9 @@ GameCard blackthornCard(std::string_view title)
         GameCard card = baseCard(title, "Unit", 25, 0, 1, {"Civilized", "Corrupt"});
         card.tax = 5;
         card.actions = {action("Knife Stab", MovePattern::Diag, 1, 1, true, true, 1)};
+        auto seize = action("Asset Seizure", MovePattern::Ortho, 2, 2, false, true, 0, ActionKind::Ranged);
+        seize.pull = true;
+        card.actions.push_back(seize);
         return card;
     }
     if (title == "Blackthorn Alchemist")
@@ -369,6 +376,7 @@ GameCard blackthornCard(std::string_view title)
             "Paralysis Potion", MovePattern::Omni, 1, 1, false, true);
         disable.statusTurns = 2;
         card.actions = {heal, disable};
+        card.actions.push_back(action("Acid Flask", MovePattern::Omni, 2, 2, false, true, 1, ActionKind::Ranged));
         return card;
     }
     if (title == "Blackthorn Foreman")
@@ -383,6 +391,7 @@ GameCard blackthornCard(std::string_view title)
     {
         GameCard card = baseCard(title, "Unit", 20, 0, 3, {"Civilized", "Corrupt"});
         card.gatherResources = 5;
+        card.passives = {"Timber"};
         card.actions = {action("Axe Swing", MovePattern::Ortho, 1, 1, true, true, 1)};
         return card;
     }
@@ -427,6 +436,7 @@ GameCard blackthornCard(std::string_view title)
     if (title == "Mog")
     {
         GameCard card = baseCard(title, "Unit", 35, 0, 4, {"Corrupt", "Wild"});
+        card.passives = {"Berserk"};
         card.actions = {action("Axe Swing", MovePattern::Omni, 1, 1, true, true, 2)};
         return card;
     }
@@ -436,6 +446,9 @@ GameCard blackthornCard(std::string_view title)
         card.actions = {action("Charge", MovePattern::Ortho, 1, 7, true, true, 2)};
         card.actions.push_back(action(
             "Swing Axes", MovePattern::Diag, 1, 1, true, true, 2, ActionKind::Capture));
+        auto hook = action("Hook and Haul", MovePattern::Diag, 2, 3, false, true, 1, ActionKind::Ranged);
+        hook.pull = true;
+        card.actions.push_back(hook);
         return card;
     }
     if (title == "Goblin Ambusher")
@@ -446,7 +459,7 @@ GameCard blackthornCard(std::string_view title)
         card.idleAnimFrames = 1;
         card.actions = {action("Stab", MovePattern::Omni, 1, 1, true, true, 1)};
         ActionProfile hidden = action(
-            "Sneak Around", MovePattern::Omni, 1, 7, true, false);
+            "Sneak Around", MovePattern::Omni, 2, 7, true, false);
         hidden.state = 1;
         hidden.passThrough = true;
         card.actions.push_back(hidden);
@@ -460,6 +473,7 @@ GameCard blackthornCard(std::string_view title)
     if (title == "Braun Stonefist")
     {
         GameCard card = baseCard(title, "Unit", 50, 0, 5, {"Civilized", "Corrupt"});
+        card.passives = {"Bristle"};
         card.actions = {action("Charge", MovePattern::Ortho, 1, 7, true, true, 2)};
         return card;
     }
@@ -562,6 +576,9 @@ GameCard seelieStoryCard(std::string_view title)
         card.actions = {action(
             "Grovewalk", MovePattern::Diag, 1, 7, true, false)};
         noIdle(card);
+        auto regrowth = action("Regrowth", MovePattern::Omni, 1, 2, false, true, 0, ActionKind::Ranged);
+        regrowth.heal = 2;
+        card.actions.push_back(regrowth);
         return card;
     }
     if (title == "Nettle Starbright")
@@ -637,6 +654,9 @@ GameCard seelieStoryCard(std::string_view title)
         sneak.nextState = 1;
         sneak.passThrough = true;
         card.actions.push_back(sneak);
+        auto song = action("Binding Song", MovePattern::Ortho, 1, 3, false, true, 0, ActionKind::Ranged);
+        song.targetFilter = {card_data::RootedActionFlag};
+        card.actions.push_back(song);
         return card;
     }
     if (title == "Queen Nyxara")
@@ -679,6 +699,7 @@ GameCard seelieStoryCard(std::string_view title)
         ActionProfile flight = action(
             "Griffin Flight", MovePattern::Ortho, 1, 7, true, true, 1);
         flight.passThrough = true;
+        card.passives = {"Dive Attack"};
         card.actions = {flight};
         noIdle(card);
         return card;
@@ -765,7 +786,8 @@ GameCard seelieStoryCard(std::string_view title)
         card.walkAnimFrames = 1;
         card.actions = {
             action("Rooted Advance", MovePattern::Ortho, 1, 3, true, true, 1),
-            action("Old Growth", MovePattern::Omni, 1, 1, true, true, 1)};
+            action("Old Growth", MovePattern::Diag, 1, 1, true, true, 1)};
+        card.actions.back().push = 2;
         noCombatAnimation(card);
         return card;
     }
@@ -782,6 +804,7 @@ GameCard seelieStoryCard(std::string_view title)
         warmth.heal = 2;
         card.actions = {sunrise, warmth};
         noCombatAnimation(card);
+        card.actions.push_back(action("Solar Spark", MovePattern::Omni, 1, 2, false, true, 1, ActionKind::Ranged));
         return card;
     }
 
@@ -890,9 +913,10 @@ GameCard supportingCard(std::string_view title)
         card.attackAnimPath = "animations/gearJaw-attack.png";
         card.damagedAnimPath = "animations/gearJaw-damaged.png";
         card.killedAnimPath = "animations/gearJaw-killed.png";
+        card.passives = {"Bind"};
         card.actions = {action("Bite", MovePattern::Omni, 1, 1, true, true, 1)};
         ActionProfile rebuild = action(
-            "Rebuild", MovePattern::Omni, 1, 1, true, true);
+            "Rebuild", MovePattern::Omni, 1, 1, false, true, 0, ActionKind::Ranged);
         rebuild.heal = 2;
         rebuild.targetFilter = {"construct"};
         card.actions.push_back(rebuild);
@@ -901,10 +925,13 @@ GameCard supportingCard(std::string_view title)
     if (title == "Fizzlewick Gearwright")
     {
         GameCard card = baseCard(title, "Unit", 20, 0, 1, {"Corrupt", "Mechanical"});
-        card.ability = "summon";
+        card.ability = "area heal";
+        card.abilityLabels = {"Workshop"};
+        card.abilityRange = 2;
+        card.healFilter = std::vector<std::string>{"mechanical"};
         card.actions = {action("Knife Stab", MovePattern::Omni, 1, 1, true, true, 1)};
         ActionProfile repair = action(
-            "Repair", MovePattern::Omni, 1, 1, true, true);
+            "Repair", MovePattern::Omni, 1, 1, false, true, 0, ActionKind::Ranged);
         repair.heal = 2;
         repair.targetFilter = {"construct"};
         card.actions.push_back(repair);

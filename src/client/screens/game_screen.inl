@@ -288,6 +288,16 @@
                 " on this unit's starting square. The first " + eligible + " to enter consumes the public marker, which " +
                 effect + ".", keywordColor});
         }
+        if (game_data::hasKeyword(passives, "bind"))
+            descriptions.push_back({"Bind - Adjacent enemies cannot move away. They can still use stationary attacks or abilities.", keywordColor});
+        if (game_data::hasKeyword(passives, "bristle"))
+            descriptions.push_back({"Bristle - Return 1 damage when hit by a non-ranged attack, even if defeated.", keywordColor});
+        if (game_data::hasKeyword(passives, "berserk"))
+            descriptions.push_back({"Berserk - Gain 1 Power while below full Health.", keywordColor});
+        if (game_data::hasKeyword(passives, "dive attack"))
+            descriptions.push_back({"Dive Attack - Moving attacks deal 1 extra damage from at least two squares away.", keywordColor});
+        if (game_data::hasKeyword(passives, "timber"))
+            descriptions.push_back({"Timber - Deal 1 extra damage to Ancient or Plant targets.", keywordColor});
         if (game_data::hasKeyword(passives, "swarm"))
         {
             descriptions.push_back({
@@ -383,6 +393,7 @@
         else if (ability == "weaken") label = "Weaken";
         else if (ability == "area heal") label = "Area Heal";
         else if (ability == "silence") label = "Silence";
+        else if (ability == "blast") label = "Blast";
         else if (ability == "shriek") label = "Shriek";
         else if (ability == "dig") label = "Dig";
         else if (ability == "summon") label = "Summon";
@@ -417,11 +428,17 @@
         }
         else if (ability == "corrupt the ground")
         {
-            label = "Corrupt the Ground";
+            if (labels.empty()) label = "Corrupt the Ground";
             rule = "places a Blight in the empty square directly in front, visible only to its owner. Deals " +
                 std::to_string(game_data::activatedStrength(source, ability.c_str())) +
                 " damage once when an enemy crosses or lands on it. Jumpers trigger it only on landing. "
                 "Flyers and friendly units ignore it. If a hidden enemy occupies the square, the ability reveals it instead and spends the action";
+        }
+        else if (ability == "blast")
+        {
+            rule = "deals " + std::to_string(game_data::activatedStrength(source)) +
+                " damage to every other piece within " + std::to_string(game_data::activatedRange(source)) +
+                " square(s), including allies and hidden pieces. Bodyguards protect as usual";
         }
         else if (ability == "shriek")
         {
@@ -434,7 +451,12 @@
             rule = "gives enemies within " + std::to_string(game_data::activatedRange(source, ability.c_str())) + " squares a permanent stacking -" + std::to_string(game_data::activatedStrength(source, ability.c_str())) + " Power negative status; final damage cannot be below zero";
         }
         else if (ability == "area heal") {
-            rule = "heals eligible friendlies, including this unit, within " + std::to_string(game_data::activatedRange(source, ability.c_str())) + " squares by " + std::to_string(game_data::activatedStrength(source, ability.c_str())) + " Health";
+            const int range = game_data::activatedRange(source);
+            rule = "restores " + std::to_string(game_data::activatedStrength(source)) + " Health to ";
+            rule += range == 0 ? "this unit" : "friendly units within " + std::to_string(range) + " squares, including this unit";
+            if (source.healFilter)
+                rule += source.healFilter->empty() ? ". No eligible targets" :
+                    ". Requires one of " + joinStrings(*source.healFilter, ", ");
         }
         else if (ability == "power boost")
         {

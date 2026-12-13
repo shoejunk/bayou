@@ -11,6 +11,28 @@
 namespace bayou::client
 {
 
+void preferExactDragPattern(const std::vector<game_data::Piece>& pieces, const game_data::Piece& actor,
+                            int row, int column, std::vector<int>& choices)
+{
+    if (choices.size() < 2 || actor.width != 1 || actor.height != 1) return;
+    const auto* target = game_data::findOtherPieceAt(pieces, actor, row, column);
+    if (!target || (target->width == 1 && target->height == 1) ||
+        (target->hidden && target->owner != actor.owner)) return;
+
+    // Ranged legality considers the entire footprint. When a different
+    // action fits the actual drop square, honor that square's geometry.
+    int match = -1;
+    for (int index : choices)
+    {
+        const auto& action = actor.actions[index];
+        if (!game_data::actionPatternMatches(action.pattern, row - actor.row, column - actor.column,
+                                             action.minRange, action.maxRange)) continue;
+        if (match >= 0) return;
+        match = index;
+    }
+    if (match >= 0) choices.assign(1, match);
+}
+
 namespace
 {
 game_data::GameCard cardFromDestroyedPiece(const game_data::Piece& piece)

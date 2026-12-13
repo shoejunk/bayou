@@ -1584,7 +1584,7 @@ template <typename T>
 inline void writeAbilityObjects(sf::Packet& packet, const T& value, bool trapObjects = true)
 {
     const auto write = [&](const std::optional<ability_data::Definition>& object) {
-        if (!trapObjects && object && object->kind == "corrupt the ground")
+        if (!trapObjects && object && (object->kind == "corrupt the ground" || object->kind == "blast"))
             packet << false; // ABO1 readers reject unknown object kinds.
         else
             ability_data::writeOptional(packet,object);

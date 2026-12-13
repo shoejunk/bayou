@@ -736,6 +736,18 @@ bool canDeployCard(const GameEngine& engine, int playerNumber, const GameCard& c
 int abilityOrderBonus(const Piece& piece, const std::vector<Piece>& pieces)
 {
     const std::string ability = normalizedAbility(piece.ability);
+    if (ability == "blast")
+    {
+        int score = 0;
+        for (const auto& target : pieces)
+        {
+            if (target.id == piece.id || target.health <= 0 || pieceDistance(piece, target) > activatedRange(piece))
+                continue;
+            const int value = target.health <= activatedStrength(piece) ? 350 : 120;
+            score += target.owner == piece.owner ? -value : value;
+        }
+        return score > 0 ? score : -10000;
+    }
     if (ability == "silence")
     {
         const int targets = static_cast<int>(std::count_if(pieces.begin(), pieces.end(),
@@ -998,8 +1010,7 @@ std::vector<AiCandidate> generateCandidates(
         {
             AiAction action{AiActionKind::UseAbility, piece.id};
             action.sacrifice = true;
-            Piece sacrificeActor = piece;
-            sacrificeActor.ability = piece.sacrifice;
+            const Piece sacrificeActor = activatedAbilitySource(piece, true);
             const int bonus = abilityOrderBonus(sacrificeActor, playerView.pieces);
             if (bonus > -10000) candidates.push_back({action, bonus});
         }

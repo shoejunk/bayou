@@ -275,6 +275,15 @@ bool storyAbilityOutcomeMatches(
     {
         return false;
     }
+    if (step.expectedAbility == "corrupt the ground")
+        return commandingPieceIdAfter == 0 && actorAfter->hasActed;
+    if (step.expectedAbility == "power boost")
+    {
+        return commandingPieceIdAfter == 0 && actorAfter->hasActed &&
+            std::any_of(piecesAfter.begin(), piecesAfter.end(), [&](const game_data::Piece& ally) {
+                return game_data::pieceCanReceivePowerBoost(actorBefore, ally) && ally.power > 0;
+            });
+    }
     if (step.expectedAbility == "command")
     {
         return commandingPieceIdAfter == actorBefore.id && actorAfter->hasActed;

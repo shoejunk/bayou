@@ -96,7 +96,7 @@ std::string joined(const std::vector<std::string>& values)
     return result;
 }
 
-std::optional<LiveCatalog> loadSchemaElevenCatalog(
+std::optional<LiveCatalog> loadCurrentCatalog(
     const std::filesystem::path& configPath,
     std::string& error)
 {
@@ -189,14 +189,14 @@ std::optional<LiveCatalog> loadSchemaElevenCatalog(
             std::to_string(version);
         return std::nullopt;
     }
-    if (version != 16)
+    if (version != 17)
     {
-        error = "storylivecatalogtest itself is stale: it must be reviewed for schema 16";
+        error = "storylivecatalogtest itself is stale: it must be reviewed for schema 17";
         return std::nullopt;
     }
     if (count == 0 || count > card_data::MaxSerializedItems)
     {
-        error = "authoritative schema-16 catalog declared invalid card count " +
+        error = "authoritative schema-17 catalog declared invalid card count " +
             std::to_string(count);
         return std::nullopt;
     }
@@ -222,9 +222,10 @@ std::optional<LiveCatalog> loadSchemaElevenCatalog(
                 true,
                 true,
                 true,
+                true,
                 true))
         {
-            error = "authoritative card server returned an invalid schema-16 card at index " +
+            error = "authoritative card server returned an invalid schema-17 card at index " +
                 std::to_string(index);
             return std::nullopt;
         }
@@ -243,7 +244,7 @@ std::optional<LiveCatalog> loadSchemaElevenCatalog(
     }
     if (!response.endOfPacket())
     {
-        error = "authoritative schema-16 catalog contains unexpected trailing data";
+        error = "authoritative schema-17 catalog contains unexpected trailing data";
         return std::nullopt;
     }
     return catalog;
@@ -279,6 +280,7 @@ std::vector<std::string> gameCardMismatchFields(
     compare("type", packaged.type, live.type);
     compare("traits", packaged.traits, live.traits);
     compare("keywords", packaged.keywords, live.keywords);
+    compare("passives", packaged.passives, live.passives);
     compare("imagePath", packaged.imagePath, live.imagePath);
     compare("tokenPath", packaged.tokenPath, live.tokenPath);
     compare("state1TokenPath", packaged.state1TokenPath, live.state1TokenPath);
@@ -431,7 +433,7 @@ bool validateAuthoritativeConstructHealing(
         {
             error = "authoritative " + std::string(expected.cardTitle) + " / " +
                 std::string(expected.actionName) +
-                " no longer maps to positive healing with the schema-16 construct filter";
+                " no longer maps to positive healing with the schema-17 construct filter";
             return false;
         }
         const int actionIndex = static_cast<int>(
@@ -597,7 +599,7 @@ bool validateAuthoritativeBodyguardTargeting(
             "Warden, Duchess Dewbell, Widowroot, Bog Spearman, Queen Nyxara, Erevan, Pavo, and Bristlejack cards";
         return false;
     }
-    if (!game_data::hasKeyword(bodyguardCard->keywords, "bodyguard") ||
+    if (!game_data::hasKeyword(bodyguardCard->passives, "bodyguard") ||
         targetCard->type != "Unit" || infestationUnit->type != "Unit")
     {
         error = "authoritative Bodyguard targeting card taxonomy drifted";
@@ -2040,7 +2042,7 @@ int main(int argc, char** argv)
     std::optional<LiveCatalog> catalog;
     try
     {
-        catalog = loadSchemaElevenCatalog(configPath, error);
+        catalog = loadCurrentCatalog(configPath, error);
     }
     catch (const std::exception& exception)
     {
@@ -2054,7 +2056,7 @@ int main(int argc, char** argv)
     }
 
     fmt::println(
-        "Loaded {} authoritative schema-16 cards from {}.",
+        "Loaded {} authoritative schema-17 cards from {}.",
         catalog->cards.size(),
         catalog->endpoint);
 

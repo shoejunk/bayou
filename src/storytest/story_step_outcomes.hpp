@@ -29,6 +29,7 @@ struct EngineState
     int currentPlayer = 0;
     int commandingPiece = 0;
     int relentlessPiece = 0;
+    std::vector<game_data::Trap> traps;
 };
 
 inline EngineState captureEngineState(const GameEngine& engine)
@@ -41,7 +42,7 @@ inline EngineState captureEngineState(const GameEngine& engine)
         engine.boardEnchantments(),
         engine.currentPlayer(),
         engine.commandingPiece(),
-        engine.relentlessPiece()};
+        engine.relentlessPiece(), engine.snapshotFor(1).traps};
 }
 
 enum class ClaimKind : std::uint8_t
@@ -54,6 +55,8 @@ enum class ClaimKind : std::uint8_t
     StatusAtTurnBoundary,
     DamageAndAdvance,
     DamageAndPull,
+    Root,
+    Blight,
     HealingAuraTurn,
     StartTurnEconomy,
     HiddenNoControl,
@@ -69,8 +72,8 @@ enum class ClaimKind : std::uint8_t
     RebirthReplacementReady,
     InterceptRedirect,
     PassiveReveal,
-    CommandPending,
-    CommandedSummon,
+    Rally,
+    Summon,
     TrailSpawn,
     ForesightDraw,
     ForesightChoose,
@@ -146,34 +149,34 @@ inline constexpr StepClaimSpec StepClaims[] = {
         "alchemist", 0, {"deployment-cost", "arrival-exhaustion"}},
     {"bt03_sanctuary_debt", 1, "FOREMAN - SLIDE", ClaimKind::BasicMove,
         {}, 0, {"orthogonal-movement"}},
-    {"bt03_sanctuary_debt", 4, "THAERON - COMMAND", ClaimKind::CommandPending,
-        {}, 0, {"command"}},
-    {"bt03_sanctuary_debt", 5, "FOREMAN - SUMMON", ClaimKind::CommandedSummon,
+    {"bt03_sanctuary_debt", 4, "THAERON - RALLY", ClaimKind::Rally,
+        {}, 0, {"rally"}},
+    {"bt03_sanctuary_debt", 7, "FOREMAN - SUMMON", ClaimKind::Summon,
         {}, 0, {"summon", "summon-front-square",
             "summoned-unit-arrives-exhausted",
-            "command-preserves-normal-activation"}},
-    {"bt03_sanctuary_debt", 6, "GROVE SISTER - GLIDE",
+            "rally-adjacent-allies"}},
+    {"bt03_sanctuary_debt", 10, "GROVE SISTER - GLIDE",
         ClaimKind::TrailSpawn, {}, 0, {"trail"}},
-    {"bt03_sanctuary_debt", 8, "GAIN RESOURCES", ClaimKind::StartTurnEconomy,
+    {"bt03_sanctuary_debt", 12, "GAIN RESOURCES", ClaimKind::StartTurnEconomy,
         {}, 1, {"gather", "tax", "controlled-income"}},
-    {"bt03_sanctuary_debt", 9, "ALCHEMIST - HEALING ELIXER",
+    {"bt03_sanctuary_debt", 13, "ALCHEMIST - HEALING ELIXER",
         ClaimKind::HealingAction, "lumberjack", 0, {"friendly-heal"}},
-    {"bt03_sanctuary_debt", 12, "SAPLING - HEAL",
+    {"bt03_sanctuary_debt", 16, "SAPLING - HEAL",
         ClaimKind::HealingAction, "sapling_patient", 0,
         {"friendly-heal", "maximum-health"}},
-    {"bt03_sanctuary_debt", 15, "SAPLING - ENTANGLE",
+    {"bt03_sanctuary_debt", 19, "SAPLING - ENTANGLE",
         ClaimKind::StatusApplied, "sapling_target", 2,
         {"zero-damage-disable", "disable-two-turns"}},
-    {"bt03_sanctuary_debt", 15, "SAPLING - ENTANGLE",
+    {"bt03_sanctuary_debt", 19, "SAPLING - ENTANGLE",
         ClaimKind::CooldownApplied, "sapling_target", 0, {"cooldown"}},
-    {"bt03_sanctuary_debt", 17, "THE SAPLING COOLS DOWN",
+    {"bt03_sanctuary_debt", 21, "THE SAPLING COOLS DOWN",
         ClaimKind::CooldownSkippedActivation, "sapling"},
-    {"bt03_sanctuary_debt", 17, "THE SAPLING COOLS DOWN",
+    {"bt03_sanctuary_debt", 21, "THE SAPLING COOLS DOWN",
         ClaimKind::StatusAtTurnBoundary, "sapling_target", 1},
-    {"bt03_sanctuary_debt", 19, "DISABLE ENDS",
+    {"bt03_sanctuary_debt", 23, "DISABLE ENDS",
         ClaimKind::StatusAtTurnBoundary, "sapling_target", 0,
         {"status-duration"}},
-    {"bt03_sanctuary_debt", 20, "THAERON - KNIFE STAB",
+    {"bt03_sanctuary_debt", 24, "THAERON - KNIFE STAB",
         ClaimKind::BasicAttack, "thaeron_target", 0, {"basic-attack"}},
 
     {"mw05_watched_office", 0, "DEMATERIALIZE EREVAN",
@@ -251,6 +254,20 @@ inline constexpr StepClaimSpec StepClaims[] = {
     {"mw15a_team_workshop", 20, "DONELLA - MARSHLIGHT MEND",
         ClaimKind::HealingAction, "mend_target", 0, {"friendly-heal", "maximum-health"}},
 
+    {"bt02_customs_bell", 22, "COLLECT A DEBT", ClaimKind::DamageAndPull,
+        "seize_target", 0, {"pull-surviving-target"}},
+    {"bt03_sanctuary_debt", 27, "THROW AN ACID FLASK", ClaimKind::BasicAttack, "acid_target"},
+    {"bt05_freight_office", 9, "HOOK THE GATOR", ClaimKind::DamageAndPull,
+        "hook_target", 0, {"pull-surviving-target"}},
+    {"bt15_monster_rules", 5, "BLIGHT THE PATH", ClaimKind::Blight},
+    {"bt17_natural_order", 78, "COLLECT A DEBT", ClaimKind::DamageAndPull,
+        "seize_target", 0, {"pull-surviving-target"}},
+    {"bt17_natural_order", 81, "THROW AN ACID FLASK", ClaimKind::BasicAttack, "knife_target"},
+    {"bt17_natural_order", 84, "HOOK THE GATOR", ClaimKind::DamageAndPull, "worker_target"},
+    {"bt17_natural_order", 90, "BLIGHT THE PATH", ClaimKind::Blight},
+    {"se02_broken_bridge", 7, "HEAL THE KNIGHT", ClaimKind::HealingAction,
+        "knight", 0, {"friendly-heal"}},
+    {"se07_queens_price", 0, "ROOT THE FAIRY", ClaimKind::Root, "lark_screen_one"},
     {"bt02_customs_bell", 0, "VICTOR - AXE DANCE",
         ClaimKind::RelentlessPending, {}, 0,
         {"relentless-optional-extra-action", "relentless-action-lock"}},
@@ -298,90 +315,90 @@ inline constexpr StepClaimSpec StepClaims[] = {
     {"bt17_natural_order", 1, "VICTOR - EXTRA ATTACK",
         ClaimKind::RelentlessPending},
     {"bt17_natural_order", 2, "END THE EXTRA ATTACKS", ClaimKind::RelentlessCleared},
-    {"bt17_natural_order", 4, "THAERON - COMMAND", ClaimKind::CommandPending,
-        {}, 0, {"command", "command-preserves-normal-activation"}},
-    {"bt17_natural_order", 5, "FOREMAN - SUMMON", ClaimKind::CommandedSummon,
+    {"bt17_natural_order", 4, "THAERON - RALLY", ClaimKind::Rally,
+        {}, 0, {"rally", "rally-adjacent-allies"}},
+    {"bt17_natural_order", 7, "FOREMAN - SUMMON", ClaimKind::Summon,
         {}, 0, {"summon-front-square", "summoned-unit-arrives-exhausted"}},
-    {"bt17_natural_order", 6, "GRASK - SWING AXES",
+    {"bt17_natural_order", 10, "GRASK - SWING AXES",
         ClaimKind::SurvivingTargetStagesAttacker, "cage_guard", 0,
         {"capture", "capture-staging"}},
-    {"bt17_natural_order", 9, "GROVE SISTER - GLIDE",
+    {"bt17_natural_order", 13, "GROVE SISTER - GLIDE",
         ClaimKind::TrailSpawn, {}, 0, {"trail"}},
-    {"bt17_natural_order", 12, "ALCHEMIST - HEALING ELIXER",
+    {"bt17_natural_order", 16, "ALCHEMIST - HEALING ELIXER",
         ClaimKind::HealingAction, "mog", 0, {"friendly-heal"}},
-    {"bt17_natural_order", 14, "THE LUMBERJACK GATHERS",
+    {"bt17_natural_order", 18, "THE LUMBERJACK GATHERS",
         ClaimKind::StartTurnEconomy, {}, 1, {"gather"}},
-    {"bt17_natural_order", 15, "THAERON - KNIFE STAB",
+    {"bt17_natural_order", 19, "THAERON - KNIFE STAB",
         ClaimKind::BasicAttack, "knife_target"},
-    {"bt17_natural_order", 18, "FOREMAN - SLIDE", ClaimKind::BasicMove},
-    {"bt17_natural_order", 21, "GRASK - CHARGE",
+    {"bt17_natural_order", 22, "FOREMAN - SLIDE", ClaimKind::BasicMove},
+    {"bt17_natural_order", 25, "GRASK - CHARGE",
         ClaimKind::SurvivingTargetStagesAttacker, "charge_target", 0,
         {"long-orthogonal-attacking-movement"}},
-    {"bt17_natural_order", 24, "ALCHEMIST - PARALYSIS POTION",
+    {"bt17_natural_order", 28, "ALCHEMIST - PARALYSIS POTION",
         ClaimKind::StatusApplied, "paralysis_target", 2,
         {"zero-damage-disable", "disable-two-turns"}},
-    {"bt17_natural_order", 25, "PARALYSIS: FIRST TURN",
+    {"bt17_natural_order", 29, "PARALYSIS: FIRST TURN",
         ClaimKind::StatusAtTurnBoundary, "paralysis_target", 1},
-    {"bt17_natural_order", 26, "THE GATOR CANNOT ACT",
+    {"bt17_natural_order", 30, "THE GATOR CANNOT ACT",
         ClaimKind::StatusAtTurnBoundary, "paralysis_target", 1},
-    {"bt17_natural_order", 27, "LUMBERJACK - AXE SWING",
+    {"bt17_natural_order", 31, "LUMBERJACK - AXE SWING",
         ClaimKind::BasicAttack, "worker_target"},
-    {"bt17_natural_order", 28, "PARALYSIS: SECOND TURN",
+    {"bt17_natural_order", 32, "PARALYSIS: SECOND TURN",
         ClaimKind::StatusAtTurnBoundary, "paralysis_target", 0},
-    {"bt17_natural_order", 29, "PARALYSIS ENDS",
+    {"bt17_natural_order", 33, "PARALYSIS ENDS",
         ClaimKind::StatusAtTurnBoundary, "paralysis_target", 0,
         {"status-duration"}},
-    {"bt17_natural_order", 29, "PARALYSIS ENDS",
+    {"bt17_natural_order", 33, "PARALYSIS ENDS",
         ClaimKind::StartTurnEconomy, {}, 1},
-    {"bt17_natural_order", 30, "SAPLING - HEAL",
+    {"bt17_natural_order", 34, "SAPLING - HEAL",
         ClaimKind::HealingAction, "sapling_heal_target", 0,
         {"friendly-heal", "maximum-health"}},
-    {"bt17_natural_order", 33, "SAPLING - ENTANGLE",
+    {"bt17_natural_order", 37, "SAPLING - ENTANGLE",
         ClaimKind::StatusApplied, "sapling_disable_target", 2,
         {"zero-damage-disable", "disable-two-turns"}},
-    {"bt17_natural_order", 33, "SAPLING - ENTANGLE",
+    {"bt17_natural_order", 37, "SAPLING - ENTANGLE",
         ClaimKind::CooldownApplied, "sapling_disable_target", 0, {"cooldown"}},
-    {"bt17_natural_order", 34, "ENTANGLE: FIRST TURN",
+    {"bt17_natural_order", 38, "ENTANGLE: FIRST TURN",
         ClaimKind::StatusAtTurnBoundary, "sapling_disable_target", 1},
-    {"bt17_natural_order", 35, "THE SAPLING COOLS DOWN",
+    {"bt17_natural_order", 39, "THE SAPLING COOLS DOWN",
         ClaimKind::CooldownSkippedActivation, "sapling"},
-    {"bt17_natural_order", 35, "THE SAPLING COOLS DOWN",
+    {"bt17_natural_order", 39, "THE SAPLING COOLS DOWN",
         ClaimKind::StatusAtTurnBoundary, "sapling_disable_target", 1},
-    {"bt17_natural_order", 36, "ENTANGLE: SECOND TURN",
+    {"bt17_natural_order", 40, "ENTANGLE: SECOND TURN",
         ClaimKind::StatusAtTurnBoundary, "sapling_disable_target", 0},
-    {"bt17_natural_order", 37, "ENTANGLE ENDS",
+    {"bt17_natural_order", 41, "ENTANGLE ENDS",
         ClaimKind::StatusAtTurnBoundary, "sapling_disable_target", 0,
         {"status-duration"}},
-    {"bt17_natural_order", 38, "ASHENFANG - ENTANGLING LUNGE",
+    {"bt17_natural_order", 42, "ASHENFANG - ENTANGLING LUNGE",
         ClaimKind::StatusApplied, "ashenfang_target", 2,
         {"positive-damage-disable", "disable-two-turns"}},
-    {"bt17_natural_order", 39, "ASHENFANG: FIRST DISABLED TURN",
+    {"bt17_natural_order", 43, "ASHENFANG: FIRST DISABLED TURN",
         ClaimKind::StatusAtTurnBoundary, "ashenfang_target", 1},
-    {"bt17_natural_order", 40, "THE GATOR CANNOT ACT",
+    {"bt17_natural_order", 44, "THE GATOR CANNOT ACT",
         ClaimKind::StatusAtTurnBoundary, "ashenfang_target", 1},
-    {"bt17_natural_order", 41, "COLLECTOR - KNIFE STAB",
+    {"bt17_natural_order", 45, "COLLECTOR - KNIFE STAB",
         ClaimKind::BasicAttack, "collector_target"},
-    {"bt17_natural_order", 42, "ASHENFANG: SECOND DISABLED TURN",
+    {"bt17_natural_order", 46, "ASHENFANG: SECOND DISABLED TURN",
         ClaimKind::StatusAtTurnBoundary, "ashenfang_target", 0},
-    {"bt17_natural_order", 43, "THE COLLECTOR USES TAX",
+    {"bt17_natural_order", 47, "THE COLLECTOR USES TAX",
         ClaimKind::StatusAtTurnBoundary, "ashenfang_target", 0,
         {"status-duration"}},
-    {"bt17_natural_order", 43, "THE COLLECTOR USES TAX",
+    {"bt17_natural_order", 47, "THE COLLECTOR USES TAX",
         ClaimKind::StartTurnEconomy, {}, 1, {"tax"}},
-    {"bt17_natural_order", 44, "MOG - AXE SWING",
+    {"bt17_natural_order", 48, "MOG - AXE SWING",
         ClaimKind::BasicAttack, "mog_target"},
-    {"bt17_natural_order", 47, "BRAUN - CHARGE",
+    {"bt17_natural_order", 51, "BRAUN - CHARGE",
         ClaimKind::SurvivingTargetStagesAttacker, "braun_target"},
-    {"bt17_natural_order", 50, "SHARPSHOOTER - ADVANCE", ClaimKind::BasicMove},
-    {"bt17_natural_order", 56, "SHARPSHOOTER - FIRE",
+    {"bt17_natural_order", 54, "SHARPSHOOTER - ADVANCE", ClaimKind::BasicMove},
+    {"bt17_natural_order", 60, "SHARPSHOOTER - FIRE",
         ClaimKind::BasicAttack, "sharpshooter_target", 0, {"line-of-sight"}},
-    {"bt17_natural_order", 62, "AMBUSHER - STAB",
+    {"bt17_natural_order", 66, "AMBUSHER - STAB",
         ClaimKind::BasicAttack, "ambusher_stab_target", 0, {"visible-state-action"}},
-    {"bt17_natural_order", 65, "AMBUSHER - DEMATERIALIZE",
+    {"bt17_natural_order", 69, "AMBUSHER - DEMATERIALIZE",
         ClaimKind::HiddenNoControl, {}, 0, {"dematerialize", "hidden-adds-no-control"}},
-    {"bt17_natural_order", 68, "AMBUSHER - SNEAK AROUND",
+    {"bt17_natural_order", 72, "AMBUSHER - SNEAK AROUND",
         ClaimKind::PassThroughAction, {}, 0, {"pass-through"}},
-    {"bt17_natural_order", 71, "AMBUSHER - AMBUSH",
+    {"bt17_natural_order", 75, "AMBUSHER - AMBUSH",
         ClaimKind::BasicAttack, "collector_target", 0, {"state-specific-actions"}},
 
     {"se01_cathedral_last_lights", 0, "FLY TO D3",
@@ -435,14 +452,14 @@ inline constexpr StepClaimSpec StepClaims[] = {
     {"se07a_queens_price_scene", 6, "MOVE THE QUEEN",
         ClaimKind::BasicMove, {}, 0, {"orthogonal-movement"}},
 
-    {"se07_queens_price", 0, "USE CONTROL",
+    {"se07_queens_price", 3, "USE CONTROL",
         ClaimKind::TemporaryControl, "pipes_target", 0,
         {"zero-damage-control", "control-two-turns"}},
-    {"se07_queens_price", 3, "HIDE LARK",
+    {"se07_queens_price", 6, "HIDE LARK",
         ClaimKind::HiddenNoControl, {}, 0, {"hidden-adds-no-control"}},
-    {"se07_queens_price", 6, "SLIP PAST THE BLOCKERS",
+    {"se07_queens_price", 9, "SLIP PAST THE BLOCKERS",
         ClaimKind::PassThroughAction, {}, 0, {"pass-through"}},
-    {"se07_queens_price", 7, "THE BRISTLEJACK RETURNS",
+    {"se07_queens_price", 10, "THE BRISTLEJACK RETURNS",
         ClaimKind::ControlRestored, "pipes_target", 0,
         {"control-restores-at-original-owner-turn-start"}},
 
@@ -495,10 +512,10 @@ inline constexpr StepClaimSpec StepClaims[] = {
 
 };
 
-inline constexpr std::size_t ExpectedOutcomeCheckCount = 174;
+inline constexpr std::size_t ExpectedOutcomeCheckCount = 184;
 // Counts are an explicit release gate: additions require a reviewed, executable
 // before/after assertion and an intentional mastery-claim budget update here.
-inline constexpr std::size_t ExpectedAuthoredMasteryClaimCount = 158;
+inline constexpr std::size_t ExpectedAuthoredMasteryClaimCount = 162;
 static_assert(
     std::size(StepClaims) == ExpectedOutcomeCheckCount,
     "A Story outcome check was added or removed; review and update the fail-closed coverage budget.");
@@ -660,8 +677,9 @@ inline ClaimResult evaluateClaim(
             subjectBefore->column,
             false,
             actionIndex);
-        const int damage = action->damage +
-            game_data::pieceEnchantmentDamageBonus(before.enchantments, actorBefore->id);
+        const int damage = game_data::damageWithPower(resolution.damage +
+            game_data::pieceEnchantmentDamageBonus(before.enchantments, actorBefore->id),
+            game_data::effectivePiecePower(before.pieces, *actorBefore));
         const bool lethal = subjectBefore->health <= damage;
         if (!resolution.legal || !resolution.attacks || damage <= 0 || !actorAfter->hasActed)
         {
@@ -793,6 +811,23 @@ inline ClaimResult evaluateClaim(
         {
             return failure(spec, "lethal attacking movement did not remove the target and occupy its square");
         }
+        return {};
+    }
+    case ClaimKind::Root:
+        if (!action || !card_data::actionAppliesRooted(action->targetFilter) ||
+            !subjectBefore || !subjectAfter || subjectBefore->health != subjectAfter->health ||
+            subjectBefore->rootedTurnsRemaining != 0 || subjectAfter->rootedTurnsRemaining != 1)
+            return failure(spec, "Binding Song did not root the target without damage");
+        return {};
+    case ClaimKind::Blight:
+    {
+        if (!actorBefore || !actorAfter || !actorAfter->hasActed ||
+            after.traps.size() != before.traps.size() + 1)
+            return failure(spec, "Blight did not add one trap and spend the action");
+        const auto [row, column] = game_data::summonDestination(*actorBefore);
+        const auto& trap = after.traps.back();
+        if (trap.row != row || trap.column != column || trap.owner != actorBefore->owner || trap.strength != 1)
+            return failure(spec, "Blight did not arm the square directly ahead");
         return {};
     }
     case ClaimKind::DamageAndPull:
@@ -984,7 +1019,7 @@ inline ClaimResult evaluateClaim(
             actorAfter->column != resolution.stagingColumn ||
             (actorAfter->row == subjectBefore->row &&
              actorAfter->column == subjectBefore->column) ||
-            subjectAfter->health != subjectBefore->health - action->damage)
+            subjectAfter->health != subjectBefore->health - resolution.damage)
         {
             return failure(spec, "attacking movement did not stop on its exact staging square before a survivor");
         }
@@ -1087,22 +1122,32 @@ inline ClaimResult evaluateClaim(
         }
         return {};
 
-    case ClaimKind::CommandPending:
-        if (actorBefore == nullptr || actorAfter == nullptr ||
-            after.commandingPiece != actorBefore->id || !actorAfter->hasActed ||
-            playerAfter.pieceActionUsedThisTurn != playerBefore.pieceActionUsedThisTurn)
+    case ClaimKind::Rally:
+    {
+        if (!actorBefore || !actorAfter || after.commandingPiece != 0 ||
+            !actorAfter->hasActed || !playerAfter.pieceActionUsedThisTurn)
+            return failure(spec, "Rally must resolve immediately and spend the normal action");
+        int boosted = 0;
+        for (const auto& unit : before.pieces)
         {
-            return failure(spec, "Command did not nominate its commander while preserving the normal piece action");
+            const bool adjacent = unit.id != actorBefore->id && unit.owner == actorBefore->owner &&
+                game_data::piecesAreAdjacent(*actorBefore, unit);
+            const auto* current = pieceById(after, unit.id);
+            if (!current || current->power != unit.power + (adjacent ? 1 : 0))
+                return failure(spec, "Rally must give exactly one Power to each adjacent ally");
+            if (adjacent) ++boosted;
         }
+        if (!boosted) return failure(spec, "Rally must affect at least one ally");
         return {};
-    case ClaimKind::CommandedSummon:
+    }
+    case ClaimKind::Summon:
     {
         if (actorBefore == nullptr || actorAfter == nullptr ||
-            before.commandingPiece == 0 || after.commandingPiece != 0 ||
+            before.commandingPiece != 0 || after.commandingPiece != 0 ||
             actorBefore->summonTitle.empty() || !actorAfter->hasActed ||
-            playerAfter.pieceActionUsedThisTurn != playerBefore.pieceActionUsedThisTurn)
+            !playerAfter.pieceActionUsedThisTurn || playerBefore.pieceActionUsedThisTurn)
         {
-            return failure(spec, "commanded Summon did not consume only the commanded activation");
+            return failure(spec, "Summon did not consume the ordinary action");
         }
         const auto [row, column] = game_data::summonDestination(*actorBefore);
         const auto spawned = std::find_if(
@@ -1413,8 +1458,8 @@ inline constexpr std::string_view HighRiskMasteryRules[] = {
     "passive-reveal-at-owner-end-turn",
     "reveal-adjacent-enemy",
     "reveal-materializes-without-damage-or-disable",
-    "command",
-    "command-preserves-normal-activation",
+    "rally",
+    "rally-adjacent-allies",
     "summon",
     "summon-front-square",
     "summoned-unit-arrives-exhausted",

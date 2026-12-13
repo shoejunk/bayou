@@ -38,7 +38,7 @@ struct Definition
 
 inline bool supportedKind(const std::string &kind)
 {
-    return kind == "dig" || kind == "transform" || kind == "dematerialize" || kind == "summon" || kind == "command" ||
+    return kind == "blast" || kind == "dig" || kind == "transform" || kind == "dematerialize" || kind == "summon" || kind == "command" ||
            kind == "raise undead" || kind == "swap" || kind == "power boost" || kind == "area heal" ||
            kind == "silence" || kind == "shriek" || kind == "weaken" || kind == "corrupt the ground";
 }

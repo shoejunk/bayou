@@ -416,6 +416,12 @@ DetailRows deckEditorCardDetails(const card_data::Card& card)
         {
             details.push_back({"Passives: " + joinStrings(card.passives, ", "), sf::Color(195, 167, 235)});
         }
+        if (game_data::hasKeyword(card.passives, "berserk"))
+            details.push_back({"Berserk - Gain 1 Power while below full Health.", sf::Color(195, 167, 235)});
+        if (game_data::hasKeyword(card.passives, "dive attack"))
+            details.push_back({"Dive Attack - Moving attacks deal 1 extra damage from at least two squares away.", sf::Color(195, 167, 235)});
+        if (game_data::hasKeyword(card.passives, "timber"))
+            details.push_back({"Timber - Deal 1 extra damage to Ancient or Plant targets.", sf::Color(195, 167, 235)});
         if (game_data::hasKeyword(card.passives, "bind"))
         {
             details.push_back({"Bind: adjacent enemies cannot move, including to another adjacent square. Diagonals count. Stationary attacks and abilities remain usable. Defeating the binder permits normal advance if no other Bind remains. External Push and Pull can free a bound unit.",
@@ -521,6 +527,12 @@ DetailRows deckEditorCardDetails(const card_data::Card& card)
                     std::to_string(game_data::activatedStrength(abilityCard, ability.c_str())) +
                     " damage once when an enemy crosses or lands on it. Enemy jumpers trigger it only on landing; "
                     "flyers and friendly units ignore it. A hidden enemy in front is revealed instead, spending the action";
+            }
+            else if (ability == "blast")
+            {
+                abilityText = "Ability: Blast. Deal " + std::to_string(game_data::activatedStrength(abilityCard)) +
+                    " damage to every other piece within " + std::to_string(game_data::activatedRange(abilityCard)) +
+                    " square(s), including allies and hidden pieces. Bodyguards protect as usual";
             }
             else if (ability == "shriek")
             {

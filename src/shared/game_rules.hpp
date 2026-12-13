@@ -1039,6 +1039,18 @@ inline ActionResolution resolvePieceAction(
             continue;
         }
 
+        // Evaluate conditional hits before movement, using the intended target.
+        // Each printed attack gets at most one point from each passive.
+        if (candidate.attacks && candidate.damage > 0 && destination && destination->owner != piece.owner)
+        {
+            if (candidate.moves && pieceDistance(piece, *destination) >= 2 &&
+                hasKeyword(piece.passives, "dive attack"))
+                candidate.damage = damageWithPower(candidate.damage, 1);
+            if (hasKeyword(piece.passives, "timber") &&
+                (hasKeyword(destination->traits, "ancient") || hasKeyword(destination->keywords, "plant")))
+                candidate.damage = damageWithPower(candidate.damage, 1);
+        }
+
         const int candidateImpact = candidate.attacks
             ? std::max(candidate.damage, candidate.heal) + candidate.statusTurns + (candidate.slow > 0 ? 1 : 0) + candidate.control + candidate.push +
                 (candidate.pull ? 1 : 0)
@@ -1403,6 +1415,7 @@ inline std::string pieceAbilityLabel(const Piece& piece, bool sacrifice = false)
     if (ability == "weaken") return prefix + "Weaken";
     if (ability == "corrupt the ground") return prefix + "Corrupt the Ground";
     if (ability == "area heal") return prefix + "Area Heal";
+    if (ability == "blast") return prefix + "Blast";
     if (ability == "shriek") return prefix + "Shriek";
     if (ability == "silence") return prefix + "Silence";
     if (ability == "dig")
@@ -1456,7 +1469,9 @@ inline int effectivePiecePower(const std::vector<Piece>& pieces, const Piece& pi
 {
     if (piece.powerIncludesModifiers) return piece.power;
     return static_cast<int>(std::clamp<std::int64_t>(
-        static_cast<std::int64_t>(piece.power) + pieceSwarmPower(pieces, piece) - piece.weakenedPower,
+        static_cast<std::int64_t>(piece.power) + pieceSwarmPower(pieces, piece) +
+            (piece.health < piece.maxHealth && hasKeyword(piece.passives, "berserk") ? 1 : 0) -
+            piece.weakenedPower,
         std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
 }
 
@@ -1877,6 +1892,25 @@ inline std::vector<DamageAssignment> applyDamageWithBodyguards(
         .assignments;
 }
 
+// Blast hits both sides once per footprint. As with Shriek, resolve all
+// damage before processing deaths so replacements cannot be hit as well.
+template <typename RandomEngine>
+inline std::vector<DamageAssignment> applyBlast(
+    std::vector<Piece>& pieces, const Piece& source, RandomEngine& randomEngine)
+{
+    const int range = activatedRange(source, "blast");
+    const int damage = activatedStrength(source, "blast");
+    std::vector<DamageAssignment> assignments;
+    for (const auto& target : pieces)
+    {
+        if (target.id == source.id || target.health <= 0 || pieceDistance(source, target) > range)
+            continue;
+        const auto hits = applyDamageWithBodyguards(pieces, target.id, damage, 0, randomEngine);
+        assignments.insert(assignments.end(), hits.begin(), hits.end());
+    }
+    return assignments;
+}
+
 // Select all living hidden pieces before revealing or dealing damage. Either
 // side (including a hidden caster) counts; use nearest footprint squares.
 // Revealing this way does not apply the collision stun. Damage follows spell
@@ -2073,7 +2107,7 @@ inline bool pieceAbilityAvailable(const Piece& piece, bool sacrifice = false)
     }
     return ability == "transform" || ability == "dematerialize" || ability == "command" ||
         ability == "raise undead" || ability == "swap" || ability == "power boost" ||
-        ability == "silence" || ability == "shriek" || ability == "area heal" || ability == "weaken" || ability == "corrupt the ground";
+        ability == "blast" || ability == "silence" || ability == "shriek" || ability == "area heal" || ability == "weaken" || ability == "corrupt the ground";
 }
 
 inline bool pieceAbilityAvailable(const std::vector<Piece>& pieces, const Piece& piece, bool sacrifice = false)

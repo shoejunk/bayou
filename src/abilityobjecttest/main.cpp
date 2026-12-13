@@ -1,3 +1,4 @@
+#include "remaining_cards_tests.hpp"
 #include "purify_tests.hpp"
 #include "purifying_horn_tests.hpp"
 #include "rooted_tests.hpp"
@@ -465,6 +466,22 @@ int main(int argc, char **argv)
         check(packet.endOfPacket() && cards.size() == count, "archived catalog consumed completely");
         migration(cards);
         fmt::println("Archived migration coverage: {} cards", cards.size());
+    }
+    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--verify-remaining")
+    {
+        const auto cards = card_database::loadCardsFromFile(argv[2]);
+        testRemainingCards(check, cards);
+        if (argc == 4)
+        {
+            const auto keg = std::find_if(cards.begin(), cards.end(), [](const auto& card) {
+                return card.title == "Black Powder Keg";
+            });
+            sf::Packet packet;
+            game_data::writeGameCard(packet, game_data::toGameCard(*keg));
+            std::ofstream file(argv[3], std::ios::binary);
+            file.write(static_cast<const char*>(packet.getData()), packet.getDataSize());
+            check(static_cast<bool>(file), "Keg exported for client capture");
+        }
     }
     if (argc==5 && std::string(argv[1])=="--verify-unicorn-purify")
     {

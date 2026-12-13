@@ -348,15 +348,11 @@ void validateGuidedActionProfileSelection()
         game_data::resolvePieceActionThroughHidden(
             pieces, holes, pieces.front(), 5, 2, 2);
     check(
-        selectedSourceSneak.legal && selectedSourceSneak.moves &&
-            !selectedSourceSneak.attacks && selectedSneak.action.legal &&
-            !selectedSneak.action.moves && !selectedSneak.action.attacks &&
-            selectedSneak.action.actionIndex == 1 &&
-            selectedSneak.destinationRow == 5 && selectedSneak.destinationColumn == 1 &&
-            selectedSneak.revealedPieceIds == std::vector<int>{2} &&
+        !selectedSourceSneak.legal && !selectedSneak.action.legal &&
             selectedAmbush.action.legal && selectedAmbush.action.attacks &&
-            selectedAmbush.action.actionIndex == 2,
-        "hidden collision preserves the chosen profile: Sneak Around stops harmlessly while Ambush attacks");
+            selectedAmbush.action.actionIndex == 2 &&
+            game_data::resolvePieceActionThroughHidden(pieces, holes, pieces.front(), 5, 2).action.attacks,
+        "one adjacent drag uses Ambush, even when the enemy is hidden");
 
     const StoryScriptAction& expectedAmbush = *collisionStep;
     const std::optional<int> expectedAmbushIndex =
@@ -1788,7 +1784,7 @@ void validateTeachingCopy()
         summon != capstone->script.end() &&
             summon->instruction.find("B7") != std::string_view::npos &&
             summon->correction.find("B7") != std::string_view::npos,
-        "Commanded Summon names the real square in front of the Foreman");
+        "Summon names the real square in front of the Foreman");
     const StoryScriptAction* decree = boundStep(*cathedral, "duchess", "Dewbell's Decree");
     check(
         decree && decree->instruction.find("Dewbell's Decree") != std::string_view::npos &&
@@ -1975,12 +1971,12 @@ void validateSeelieCardTruth()
         {"Crystal Unicorn", 50, 0, 2, {"honorable", "wild"}, {"Prismatic Charge", "Purifying Horn"}},
         {"Duchess Dewbell", 45, 0, 3, {"ancient"}, {"Dewbell's Decree"}},
         {"Fey Messenger", 25, 0, 1, {"fey"}, {"Courier Flight", "Star Dart"}},
-        {"Heartwood Sister", 35, 0, 1, {"ancient", "fey"}, {"Grovewalk"}},
+        {"Heartwood Sister", 35, 0, 1, {"ancient", "fey"}, {"Grovewalk", "Regrowth"}},
         {"Nettle Starbright", 30, 0, 2, {"wild"}, {"Fly", "Slingshot"}},
         {"Nettle Starbright Unmounted", 30, 0, 1, {"honorable", "wild"}, {"Punch"}},
         {"Pavo Quickstep", 30, 0, 2, {"arcane", "fey"}, {"Quickstep", "Enchanting Pipes"}},
         {"Prince Vesper", 1, 30, 1, {"arcane", "honorable"}, {"Royal Flight", "Vesper Spark"}},
-        {"Quinberry Lark", 50, 0, 2, {"arcane"}, {"Swoop", "Sneak Around"}},
+        {"Quinberry Lark", 50, 0, 2, {"arcane"}, {"Swoop", "Sneak Around", "Binding Song"}},
         {"Queen Nyxara", 1, 60, 3, {"ancient", "corrupt", "fey"}, {"Royal Advance", "Nyxaran Infest"}},
         {"Starbloom Knight", 40, 0, 4, {"fey", "honorable"}, {"Starbloom Charge"}},
         {"Sylvara", 1, 55, 2, {"ancient", "fey", "wild"}, {"Sovereign Thorns"}},
@@ -2471,21 +2467,21 @@ void validateBlackthornTrainingContract()
         }
         std::transform(synthesisCopy.begin(), synthesisCopy.end(), synthesisCopy.begin(),
             [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-        const bool briefingExplainsAutomation = synthesisCopy.find("26") != std::string::npos &&
+        const bool briefingExplainsAutomation = synthesisCopy.find("31") != std::string::npos &&
             (synthesisCopy.find("turns pass automatically") != std::string::npos ||
              synthesisCopy.find("turns pass on their own") != std::string::npos);
         check(
             guidedSynthesis->autoResolvePlayerEndTurns &&
-                automaticPlayerPasses == 24 &&
-                automaticOpponentPasses == 24,
-            "BT17 auto-resolves exactly 24 interstitial player passes and their 24 scripted opponent passes");
+                automaticPlayerPasses == 31 &&
+                automaticOpponentPasses == 31,
+            "BT17 auto-resolves exactly 31 interstitial player passes and their 31 scripted opponent passes");
         check(
-            bayou::client::storyGuidedPlayerActionCount(*guidedSynthesis) == 26 &&
+            bayou::client::storyGuidedPlayerActionCount(*guidedSynthesis) == 31 &&
                 bayou::client::storyGuidedPlayerActionNumber(
                     *guidedSynthesis,
-                    static_cast<int>(guidedSynthesis->script.size()) - 1) == 26 &&
+                    static_cast<int>(guidedSynthesis->script.size()) - 1) == 31 &&
                 everyPlayerInputIsPrinted,
-            "BT17 guided counter exposes exactly 26 bound printed action or ability inputs and excludes every automatic pass");
+            "BT17 guided counter exposes exactly 31 bound printed action or ability inputs and excludes every automatic pass");
         check(
             noPrefixCanComplete &&
                 bayou::client::storyScriptProgressAllowsCompletion(
@@ -2496,7 +2492,7 @@ void validateBlackthornTrainingContract()
             "BT17 mastery remains fail-closed until every exact live script step has executed");
         check(
             briefingExplainsAutomation,
-            "BT17 briefing explains its 26-input counter and authoritative automatic timing");
+            "BT17 briefing explains its 31-input counter and authoritative automatic timing");
         check(
             everyAutomaticBeatKeepsItsMessage && sectionPopupCount == 3,
             "BT17 automation preserves every timing message and the first-action instructions and both section popups");
@@ -3376,11 +3372,11 @@ void validateAdvancedOutcomes()
         check(
             restartedReplay &&
                 restartedStats.executedSteps == synthesis->script.size() &&
-                restartedStats.playerInputs == 26 &&
-                restartedStats.automaticSteps == 48 &&
+                restartedStats.playerInputs == 31 &&
+                restartedStats.automaticSteps == 62 &&
                 pieceCount(restartedEngine, "Sapling") == 2 &&
                 pieceCount(restartedEngine, "Blackthorn Lumberjack") == 3,
-            "BT17 restart resets the interrupted chain and legally replays all 26 inputs plus 48 automatic timing steps");
+            "BT17 restart resets the interrupted chain and legally replays all 31 inputs plus 62 automatic timing steps");
     }
 
     const auto replayAndCheck = [](
@@ -3419,7 +3415,7 @@ void validateAdvancedOutcomes()
             check(
                 pieceCount(engine, "Blackthorn Lumberjack") == 3 &&
                     hasPieceAt(engine, "Blackthorn Lumberjack", 6, 1),
-                "BT17 adds the Commanded Lumberjack at B7 beside the two dependent-form profile witnesses");
+                "BT17 adds the summoned Lumberjack at B7 beside the two dependent-form profile witnesses");
             check(
                 pieceCount(engine, "Sapling") == 2,
                 "BT17 adds one Trail Sapling beside the dependent-form profile witness");

@@ -8567,9 +8567,11 @@ int main(int argc, char** argv)
                 next.traps.push_back(*activation.trap);
             }
         }
-        else if (ability == "shriek")
+        else if (ability == "shriek" || ability == "blast")
         {
-            const auto assignments = game_data::applyShriek(next.pieces, abilitySource, sandboxDamageRandomEngine);
+            const auto assignments = ability == "blast"
+                ? game_data::applyBlast(next.pieces, abilitySource, sandboxDamageRandomEngine)
+                : game_data::applyShriek(next.pieces, abilitySource, sandboxDamageRandomEngine);
             for (const game_data::DamageAssignment& assignment : assignments)
             {
                 if (game_data::Piece* victim = pieceByIdInSnapshotMutable(next, assignment.pieceId);
@@ -9318,6 +9320,7 @@ int main(int argc, char** argv)
             }
         }
 
+        preferExactDragPattern(gameSnapshot.pieces, *piece, row, column, legalActionIndices);
         if (legalActionIndices.size() > 1)
         {
             pendingPieceActionChoice = PendingPieceActionChoice{
@@ -13501,85 +13504,23 @@ int main(int argc, char** argv)
                 inspectedPieceScroll = 0.0f;
             }
         }
-        else if (screen == "story-blackthorn-hidden-collision-choice" ||
-                 screen == "story-blackthorn-hidden-collision-resolved")
+        else if (screen == "story-blackthorn-hidden-collision-resolved")
         {
             storyCampaign = StoryCampaign::Blackthorn;
             storyMissionIndex = storyMissionIndexById(
                 storyCampaign, "bt04_terms_conditions");
-            beginStory();
-            const int pathAmbusherId = storyPieceIdForRole("ambusher_path");
-            const int collisionAmbusherId =
-                storyPieceIdForRole("ambusher_collision");
-            const int erevanId = storyPieceIdForRole("erevan");
-            if (pathAmbusherId == 0 || collisionAmbusherId == 0 || erevanId == 0)
-            {
-                failCaptureValidation(
-                    "Capture replay error: the Hidden Transit roles are incomplete.");
-            }
-            else
-            {
-                const auto runScriptedOpponentStep = [&]() {
-                    storyScriptActionAt = animationTime;
-                    updateStoryAi();
-                };
-                sendUseAbility(pathAmbusherId);
-                sendEndTurn();
-                runScriptedOpponentStep();
-                runScriptedOpponentStep();
-                requestPieceAction(pathAmbusherId, 3, 4);
-                sendEndTurn();
-                runScriptedOpponentStep();
-                sendUseAbility(collisionAmbusherId);
-                sendEndTurn();
-                runScriptedOpponentStep();
-                requestPieceAction(collisionAmbusherId, 5, 2);
-
-                int ambushOption = -1;
-                if (pendingPieceActionChoice)
-                {
-                    const game_data::Piece* actor = gamePieceById(collisionAmbusherId);
-                    for (std::size_t option = 0;
-                         actor != nullptr &&
-                         option < pendingPieceActionChoice->actionIndices.size();
-                         ++option)
-                    {
-                        const int actionIndex =
-                            pendingPieceActionChoice->actionIndices[option];
-                        if (actionIndex >= 0 &&
-                            actionIndex < static_cast<int>(actor->actions.size()) &&
-                            actor->actions[static_cast<std::size_t>(actionIndex)].name ==
-                                "Ambush")
-                        {
-                            ambushOption = static_cast<int>(option);
-                        }
-                    }
-                }
-                if (!pendingPieceActionChoice ||
-                    pendingPieceActionChoice->actionIndices.size() != 2 ||
-                    ambushOption < 0)
-                {
-                    failCaptureValidation(
-                        "Capture replay error: the hidden collision did not offer both source profiles.");
-                }
-                else if (screen == "story-blackthorn-hidden-collision-resolved")
-                {
-                    submitPendingPieceActionChoice(ambushOption);
-                    const game_data::Piece* ambusher =
-                        gamePieceById(collisionAmbusherId);
-                    const game_data::Piece* erevan = gamePieceById(erevanId);
-                    if (ambusher == nullptr || erevan == nullptr ||
-                        ambusher->row != 5 || ambusher->column != 1 ||
-                        ambusher->actionState != 0 || erevan->hidden ||
-                        erevan->disabledTurns <= 0 ||
-                        storyMissionStep != 11 || !storyPopupPanels.empty() ||
-                        storyCompleteAfterPopup)
-                    {
-                        failCaptureValidation(
-                            "Capture replay error: Ambush did not resolve the authored hidden collision.");
-                    }
-                }
-            }
+            if (!replayScriptedStoryForCapture(10)) return;
+            const int ambusherId = storyPieceIdForRole("ambusher_collision");
+            const int scoutId = storyPieceIdForRole("erevan");
+            requestPieceAction(ambusherId, 5, 2);
+            const auto* ambusher = gamePieceById(ambusherId);
+            const auto* scout = gamePieceById(scoutId);
+            if (pendingPieceActionChoice || !ambusher || !scout ||
+                ambusher->row != 5 || ambusher->column != 1 ||
+                ambusher->actionState != 0 || scout->hidden || scout->health != 1 ||
+                scout->disabledTurns <= 0 || storyMissionStep != 11 || !storyPopupPanels.empty() ||
+                storyCompleteAfterPopup)
+                failCaptureValidation("Capture replay error: Ambush did not resolve with one drag.");
         }
         else if (screen == "story-powers-used")
         {
@@ -14668,6 +14609,56 @@ int main(int argc, char** argv)
                 failCaptureValidation("Rescue sandbox check: expected clockwise rescue, attack miss and Blight damage.");
             }
             inspectedPieceId = nettleId;
+        }
+        else if (screen == "game-keg" || screen == "game-keg-result")
+        {
+            seedCaptureMatch("midgame");
+            game_data::GameCard keg;
+            if (!captureRequest->gameCardFixture.empty())
+            {
+                std::ifstream file(captureRequest->gameCardFixture, std::ios::binary);
+                const std::string bytes((std::istreambuf_iterator<char>(file)), {});
+                sf::Packet packet;
+                packet.append(bytes.data(), bytes.size());
+                if (!file || !game_data::readGameCard(packet, keg) || !packet.endOfPacket() ||
+                    keg.title != "Black Powder Keg")
+                    throw std::runtime_error("Invalid Keg catalog fixture.");
+            }
+            else
+            {
+                keg.title = "Black Powder Keg";
+                keg.type = "Unit";
+                keg.tokenPath = "characters/blackPowderKeg.png";
+                keg.imagePath = "cards/blackPowderKeg.png";
+                keg.health = 1;
+                keg.sacrifice = "blast";
+                keg.abilityStrength = 2;
+                keg.abilityLabels = {"Detonate"};
+            }
+            sandboxMode = true;
+            storyMode = false;
+            gameSnapshot.pieces.clear();
+            gameSnapshot.hand.clear();
+            gameSnapshot.boardMarkers.clear();
+            gameSnapshot.enchantments.clear();
+            gameSnapshot.traps.clear();
+            spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 1, keg, 3, 3, false);
+            const int kegId = gameSnapshot.pieces.back().id;
+            spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 1, *packagedStoryCard("Mog"), 2, 2, false);
+            spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 2, *packagedStoryCard("Bull Gator"), 3, 4, false);
+            spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 2, *packagedStoryCard("Grask"), 3, 5, false);
+            recomputeSandboxControl(gameSnapshot);
+            selectedPieceId = kegId;
+            gameSnapshot.status = "Detonate deals 2 damage to all adjacent pieces, including allies.";
+            if (screen == "game-keg-result")
+            {
+                sendUseAbility(kegId, true);
+                selectedPieceId.reset();
+                if (gameSnapshot.pieces.size() != 3 || gamePieceById(kegId) ||
+                    gameSnapshot.pieces[0].health != 2 || gameSnapshot.pieces[1].health != 2 ||
+                    gameSnapshot.pieces[2].health != 5 || pendingPieceActionChoice)
+                    throw std::runtime_error("Detonate did not resolve immediately with the expected damage.");
+            }
         }
         else if (screen=="game-unicorn-purify-actions" || screen=="game-unicorn-purify-target" ||
                  screen=="game-unicorn-purify-result")

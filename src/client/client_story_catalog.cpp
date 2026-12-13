@@ -1662,7 +1662,7 @@ StoryMission blackthornDeployment()
     mission.id = "bt03_sanctuary_debt";
     mission.title = "Call in the Crew";
     mission.sourceChapter = "Chapter 2 - rules simulation";
-    mission.lesson = "PLAY CARDS, COMMAND, SUMMON, AND TRAIL";
+    mission.lesson = "PLAY CARDS, RALLY, SUMMON, AND TRAIL";
     mission.objective =
         "Practice playing cards, calling allies, and healing.";
     mission.hint =
@@ -1683,7 +1683,7 @@ StoryMission blackthornDeployment()
             "cards/blackthornAlchemist.png")};
     mission.aftermath = {
         panel("Coach",
-            "With Command, two allies can act in one turn. Try it when a friend needs help across the board.",
+            "Group your allies around Thaeron before you use Rally. Each one gains Power.",
             "cards/blackthornForeman.png")};
     mission.pieces = {
         piece("thaeron", "Thaeron Baelstone", 1, 3, 1),
@@ -1694,7 +1694,8 @@ StoryMission blackthornDeployment()
         piece("sapling", "Sapling", 1, 6, 4),
         piece("sapling_patient", "Blackthorn Lumberjack", 1, 7, 4, 1),
         piece("thaeron_target", "Blackthorn Debt Collector", 2, 2, 0, 1),
-        piece("sapling_target", "Bull Gator", 2, 6, 5)};
+        piece("sapling_target", "Bull Gator", 2, 6, 5),
+        piece("acid_target", "Bull Gator", 2, 1, 2)};
     mission.playerHand = {"Blackthorn Alchemist"};
     mission.playerResources = 20;
     mission.enemyResources = 35;
@@ -1716,16 +1717,24 @@ StoryMission blackthornDeployment()
             "The turn ends automatically."),
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "THE OPPONENT WAITS", "The opponent passes.", "This step could not finish. Restart the practice battle."),
-        scriptedAbility(1, "thaeron", "command", "Command",
-            "THAERON - COMMAND", "Select Thaeron and use Command.",
-            "Use Command first. It lets one ready ally next to Thaeron act."),
+        scriptedAbility(1, "thaeron", "power boost", "Rally",
+            "THAERON - RALLY", "Use Rally to give every ally next to Thaeron 1 Power.",
+            "Click Rally once. The Foreman gets the bonus immediately."),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart the practice battle if the opponent stalls."),
         scriptedAbility(1, "foreman", "summon", "Summon",
-            "FOREMAN - SUMMON", "Use the Foreman's Summon through Command. A Lumberjack appears at D5.",
+            "FOREMAN - SUMMON", "Use the Foreman's Summon. A Lumberjack appears at D5.",
             "Choose the ready Foreman next to Thaeron. D5, the square in front of it, is empty.",
             "Blackthorn Lumberjack"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart the practice battle if the opponent stalls."),
         scriptedPieceAction(StoryActionKind::Move, 1, "sister", 5, 2,
-            "Glide", "GROVE SISTER - GLIDE", "Command left your normal action free. Use the Grove Sister's Glide from B7 to C6. Trail leaves a Sapling at B7.",
-            "Command left your normal action free. Use the Grove Sister's Glide to C6."),
+            "Glide", "GROVE SISTER - GLIDE", "Use the Grove Sister's Glide from B7 to C6. Trail leaves a Sapling at B7.",
+            "Use the Grove Sister's Glide to C6."),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "READY YOUR NEW UNITS", "Your turn ends. The Alchemist and summoned Lumberjack can act on your next turn.",
             "The turn ends automatically."),
@@ -1775,7 +1784,15 @@ StoryMission blackthornDeployment()
         scriptedPieceAction(StoryActionKind::Attack, 1, "thaeron", 2, 0,
             "Knife Stab", "THAERON - KNIFE STAB",
             "Use Knife Stab diagonally from B4 to the wounded Debt Collector at A3.",
-            "Choose Thaeron's Knife Stab and target A3.", "thaeron_target")
+            "Choose Thaeron's Knife Stab and target A3.", "thaeron_target"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "alchemist", 1, 2,
+            "Acid Flask", "THROW AN ACID FLASK",
+            "Use Acid Flask on C2. Rally adds 1 damage to the Alchemist's throw.",
+            "Target the Bull Gator two squares above the Alchemist.", "acid_target")
     };
     mission.masteryCards = {
         "Thaeron Baelstone", "Blackthorn Foreman", "Grove Sister",
@@ -1783,8 +1800,8 @@ StoryMission blackthornDeployment()
         "Blackthorn Lumberjack"};
     mission.masteryIncludesDependentProfiles = true;
     mission.masteryRules = {
-        "deployment-cost", "trait-gate", "arrival-exhaustion", "command", "summon",
-        "command-preserves-normal-activation", "summon-front-square",
+        "deployment-cost", "trait-gate", "arrival-exhaustion", "rally", "summon",
+        "rally-adjacent-allies", "summon-front-square",
         "summoned-unit-arrives-exhausted", "trail", "gather", "tax",
         "controlled-income", "friendly-heal", "maximum-health",
         "zero-damage-disable", "disable-two-turns", "status-duration",
@@ -2000,18 +2017,18 @@ StoryMission blackthornCapstone()
     const MissionEntry entry = {
         "bt17_natural_order", "Blackthorn: Card Review",
         "Optional card review after the story",
-        "PRACTICE EVERY STARTER CARD ACTION",
+        "PRACTICE WITH THE STARTER CARDS",
         "Follow the glowing steps to try the starter cards.",
         "Practice each card's actions, including extra actions, summons, attacks, healing, hiding, and Disable.",
         "Thaeron Baelstone", "Ashenfang", "Grask",
         "Reed Baelstone", "Donella of the Marsh", "Fizzlewick Gearwright",
-        "Try every Blackthorn starter-card action on one practice board.",
+        "Try the Blackthorn starter cards on one practice board.",
         "You are ready to choose your own moves in the next battle.",
         "cards/fizzlewickGearwright.png"};
     StoryMission mission = playableFromEntry(entry);
     mission.briefing = {
         panel("Optional practice",
-            "Try all 26 starter deck actions here. You can skip this review and replay it from Missions.",
+            "Practice 31 starter deck actions here. You can skip this review and replay it from Missions.",
             "cards/thaeronBaelstone.png")};
     const std::vector<StoryPanel> practiceInstructions = {
         panel("Coach",
@@ -2031,8 +2048,8 @@ StoryMission blackthornCapstone()
         piece("mog", "Mog", 1, 2, 1, 1),
         piece("worker", "Blackthorn Lumberjack", 1, 0, 4),
         piece("sapling", "Sapling", 1, 0, 7),
-        piece("sapling_heal_target", "Blackthorn Lumberjack", 1, 1, 7, 1),
-        piece("ashenfang", "Ashenfang", 1, 4, 7),
+        piece("sapling_heal_target", "Blackthorn Lumberjack", 1, 1, 6, 1),
+        piece("ashenfang", "Ashenfang", 1, 6, 7),
         piece("collector", "Blackthorn Debt Collector", 1, 3, 7),
         piece("ambusher", "Goblin Ambusher", 1, 3, 4),
         piece("braun", "Braun Stonefist", 1, 7, 4),
@@ -2050,7 +2067,8 @@ StoryMission blackthornCapstone()
         piece("mog_target", "Bull Gator", 2, 3, 2),
         piece("braun_target", "Bull Gator", 2, 4, 4),
         piece("sharpshooter_target", "Bull Gator", 2, 6, 3),
-        piece("ambusher_stab_target", "Bull Gator", 2, 3, 5)};
+        piece("ambusher_stab_target", "Bull Gator", 2, 3, 5),
+        piece("seize_target", "Bull Gator", 2, 1, 7)};
     mission.playerResources = 0;
     mission.enemyResources = 50;
     mission.requiredSurvivorRoles = {
@@ -2073,18 +2091,26 @@ StoryMission blackthornCapstone()
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "THE OPPONENT WAITS", "The opponent passes.",
             "This step could not finish. Restart the practice battle."),
-        scriptedAbility(1, "thaeron", "command", "Command",
-            "THAERON - COMMAND", "Select Thaeron and use Command.",
-            "Use Thaeron's Command. The ready Foreman beside him can take the extra action."),
+        scriptedAbility(1, "thaeron", "power boost", "Rally",
+            "THAERON - RALLY", "Use Rally to give every ally next to Thaeron 1 Power.",
+            "Click Rally once. The Foreman gets the bonus immediately."),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart the practice battle if the opponent stalls."),
         scriptedAbility(1, "foreman", "summon", "Summon",
-            "FOREMAN - SUMMON", "Use the Foreman's Summon through Command. A Lumberjack appears at B7.",
+            "FOREMAN - SUMMON", "Use the Foreman's Summon. A Lumberjack appears at B7.",
             "Choose the Foreman. B7, the square in front of it, is empty.",
             "Blackthorn Lumberjack"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart the practice battle if the opponent stalls."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "grask", 4, 2,
-            "Swing Axes", "GRASK - SWING AXES", "Command left your normal action free. Use Grask's Swing Axes on the Bull Gator at C5. This Capture action attacks diagonally.",
+            "Swing Axes", "GRASK - SWING AXES", "Use Grask's Swing Axes on the Bull Gator at C5. This Capture action attacks diagonally.",
             "Choose Grask's Swing Axes and target C5.", "cage_guard"),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
-            "COMMAND LEAVES AN ACTION FREE", "Your turn ends after the commanded action and your normal piece action.",
+            "NEXT TURN", "Your turn ends after Swing Axes.",
             "The turn ends automatically."),
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "THE OPPONENT WAITS", "The opponent passes.", "This step could not finish. Restart the practice battle."),
@@ -2157,10 +2183,10 @@ StoryMission blackthornCapstone()
             "PARALYSIS ENDS",
             "The gator misses its second turn. Disable now ends.",
             "This step could not finish. Restart the practice battle."),
-        scriptedPieceAction(StoryActionKind::Attack, 1, "sapling", 1, 7,
+        scriptedPieceAction(StoryActionKind::Attack, 1, "sapling", 1, 6,
             "Heal", "SAPLING - HEAL",
-            "Select the Sapling at H1. Use Heal on your wounded Lumberjack at H2.",
-            "Choose the Sapling at H1, then Heal. Target your Lumberjack at H2.", "sapling_heal_target"),
+            "Select the Sapling at H1. Use Heal on your wounded Lumberjack at G2.",
+            "Choose the Sapling at H1, then Heal. Target your Lumberjack at G2.", "sapling_heal_target"),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "NEXT TURN", "Your turn ends automatically.",
             "The turn ends automatically."),
@@ -2300,8 +2326,43 @@ StoryMission blackthornCapstone()
             "Use Ambush on the Bull Gator at G5. Your Ambusher becomes visible after the attack.",
             "Choose Ambush and target G5.", "collector_target"),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "collector", 1, 7,
+            "Asset Seizure", "COLLECT A DEBT", "Pull the gator at H2 one square closer.",
+            "Use Asset Seizure from H4.", "seize_target"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "alchemist", 4, 0,
+            "Acid Flask", "THROW AN ACID FLASK", "Use Acid Flask on the gator at A5.",
+            "Use the Alchemist two squares above the gator.", "knife_target"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "grask", 0, 5,
+            "Hook and Haul", "HOOK THE GATOR", "Pull the gator at F1 toward Grask.",
+            "Use Hook and Haul from D3.", "worker_target"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Move, 1, "ashenfang", 7, 6,
+            "Entangling Lunge", "MAKE ROOM FOR BLIGHT", "Move Ashenfang diagonally to G8.",
+            "Use Entangling Lunge on G8."),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Your turn ends automatically.", "The turn ends automatically."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedAbility(1, "ashenfang", "corrupt the ground", "Blight",
+            "BLIGHT THE PATH", "Use Blight to trap H8, directly ahead of Ashenfang.",
+            "Use Ashenfang's Blight."),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "FINAL PRACTICE COMPLETE",
-            "Your Ambusher is visible again. Your turn ends.",
+            "The trap is armed. Your turn ends.",
             "The turn ends automatically."),
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "READY FOR OPEN BATTLE", "The opponent passes.",
@@ -2313,10 +2374,10 @@ StoryMission blackthornCapstone()
         "Braun Stonefist", "Goblin Sharpshooter"};
     mission.masteryIncludesDependentProfiles = true;
     mission.masteryRules = {
-        "relentless-optional-extra-action", "relentless-action-lock", "command",
-        "command-preserves-normal-activation", "summon-front-square",
+        "relentless-optional-extra-action", "relentless-action-lock", "rally",
+        "rally-adjacent-allies", "summon-front-square",
         "summoned-unit-arrives-exhausted", "capture", "capture-staging",
-        "long-orthogonal-attacking-movement", "trail", "friendly-heal",
+        "long-orthogonal-attacking-movement", "pull-surviving-target", "trail", "friendly-heal",
         "maximum-health", "zero-damage-disable", "disable-two-turns",
         "positive-damage-disable", "status-duration", "cooldown", "gather",
         "tax", "transform", "state-specific-actions", "line-of-sight",
@@ -3369,7 +3430,8 @@ StoryMission blackthornCustoms()
         piece("relentless_target_one", "Blackthorn Debt Collector", 2, 1, 1, 1),
         piece("relentless_target_two", "Blackthorn Debt Collector", 2, 2, 2, 1),
         piece("signal_guard", "Bull Gator", 2, 5, 7),
-        piece("crest_guard", "Blackthorn Debt Collector", 2, 7, 2)};
+        piece("crest_guard", "Blackthorn Debt Collector", 2, 7, 2),
+        piece("seize_target", "Marshland Veteran", 2, 7, 4)};
     mission.playerResources = 0;
     mission.enemyResources = 12;
     mission.requiredSurvivorRoles = {"victor", "braun", "sharpshooter", "collector"};
@@ -3433,7 +3495,15 @@ StoryMission blackthornCustoms()
         scriptedPieceAction(StoryActionKind::Move, 1, "sharpshooter", 5, 2,
             "Advance", "SHARPSHOOTER - ADVANCE",
             "Use Advance to move from B6 to C6. The gun must be lowered to use this action.",
-            "Choose Advance and move to C6.")
+            "Choose Advance and move to C6."),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Use End Turn to continue.", "Use End Turn."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "collector", 7, 4,
+            "Asset Seizure", "COLLECT A DEBT",
+            "Use Asset Seizure from C8 on the Veteran at E8. Pull him to D8 without hurting him.",
+            "Target the Veteran two squares to the right.", "seize_target")
     };
     mission.masteryCards = {
         "Victor Greyshard", "Braun Stonefist", "Goblin Sharpshooter",
@@ -3441,7 +3511,7 @@ StoryMission blackthornCustoms()
     mission.masteryRules = {
         "relentless-optional-extra-action", "relentless-action-lock",
         "orthogonal-long-movement", "transform", "state-specific-actions",
-        "line-of-sight", "tax", "health-and-destruction"};
+        "line-of-sight", "tax", "health-and-destruction", "pull-surviving-target"};
     mission.optionalRehearsal = true;
     // Detailed teaching appears only after Start Practice. Preserve any
     // existing first-action panels after these introductory instructions.
@@ -3518,8 +3588,8 @@ StoryMission blackthornTerms()
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "THE TRAINING SCOUT WAITS", "The training scout remains hidden.", "This step could not finish. Restart the practice battle."),
         scriptedPieceAction(StoryActionKind::Move, 1, "ambusher_collision", 5, 2,
-            "Ambush", "AMBUSH THE HIDDEN SCOUT", "Choose Ambush, then C6. The training scout is hidden there. The attack deals 1 damage and makes both units visible.",
-            "Choose Ambush before targeting C6. Sneak Around will not deal this damage."),
+            "Ambush", "AMBUSH THE HIDDEN SCOUT", "Use Ambush from B6 to C6. The training scout is hidden there. The attack deals 1 damage and makes both units visible.",
+            "Target a neighboring square to Ambush. Sneak Around starts at two squares."),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "AFTER THE AMBUSH",
             "Use End Turn. Your Ambusher is visible again.",
@@ -3585,7 +3655,8 @@ StoryMission blackthornOffice()
         piece("mog", "Mog", 1, 5, 1),
         piece("capture_target", "Marshland Veteran", 2, 4, 2),
         piece("mog_target", "Marshland Veteran", 2, 5, 2),
-        piece("charge_target", "Bog Spearman", 2, 3, 5)};
+        piece("charge_target", "Bog Spearman", 2, 3, 5),
+        piece("hook_target", "Bull Gator", 2, 1, 7)};
     mission.playerResources = 0;
     mission.enemyResources = 0;
     mission.requiredSurvivorRoles = {"grask", "mog"};
@@ -3607,12 +3678,20 @@ StoryMission blackthornOffice()
             "THE OPPONENT WAITS", "The opponent passes.", "This step could not finish. Restart the practice battle."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "grask", 3, 5,
             "Charge", "GRASK - CHARGE", "Use Charge on the Bog Spearman at F4, four squares along the row.",
-            "Choose Grask's Charge and target F4. The path must be clear.", "charge_target")
+            "Choose Grask's Charge and target F4. The path must be clear.", "charge_target"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Use End Turn to continue.", "Use End Turn."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "grask", 1, 7,
+            "Hook and Haul", "HOOK THE GATOR",
+            "Use Hook and Haul from F4 on H2. The gator takes 1 damage and lands at G3.",
+            "Target the gator two squares diagonally from Grask.", "hook_target")
     };
     mission.masteryCards = {"Grask", "Mog"};
     mission.masteryRules = {
         "capture", "capture-staging", "health-and-destruction",
-        "long-orthogonal-attacking-movement"};
+        "long-orthogonal-attacking-movement", "pull-surviving-target"};
     mission.optionalRehearsal = true;
     // Detailed teaching appears only after Start Practice. Preserve any
     // existing first-action panels after these introductory instructions.
@@ -3668,7 +3747,10 @@ StoryMission blackthornMonsterRules()
             "Use End Turn to continue."),
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
             "DISABLE ENDS", "The Veteran misses his second turn. Disable now ends.",
-            "This step could not finish. Restart the practice battle.")
+            "This step could not finish. Restart the practice battle."),
+        scriptedAbility(1, "ashenfang", "corrupt the ground", "Blight",
+            "BLIGHT THE PATH", "Use Blight to trap D5, directly ahead. The first enemy to cross on foot takes 1 damage.",
+            "Use Ashenfang's Blight. It places the trap automatically.")
     };
     // A player who completed the earlier Alchemist application and healing
     // drills now has the generic two-turn expiry proof needed for that card's
@@ -3984,6 +4066,14 @@ StoryMission seelieBrokenBridge()
             "READY NEXT TURN",
             "The enemies wait. The Knight can act on your next turn.",
             "This step could not run."),
+        scriptedPieceAction(StoryActionKind::Attack, 1, "sister", 4, 3,
+            "Regrowth", "HEAL THE KNIGHT",
+            "Use Regrowth from C5 on the Knight at D5. It restores up to 2 Health immediately.",
+            "Use the Sister on the wounded Knight.", "knight"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Use End Turn to continue.", "Use End Turn."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "knight", 5, 3,
             "Starbloom Charge", "CHARGE THE BRISTLEJACK",
             "Use Starbloom Charge one square down to D6. Defeat the Bristlejack.",
@@ -4010,7 +4100,7 @@ StoryMission seelieBrokenBridge()
             "Attack the glowing Widowroot again.", "widow")};
     mission.masteryCards = {"Heartwood Sister", "Starbloom Knight", "Crystal Unicorn"};
     mission.masteryRules = {
-        "diagonal-movement", "healing-aura", "maximum-health", "bodyguard",
+        "diagonal-movement", "healing-aura", "friendly-heal", "maximum-health", "bodyguard",
         "damage-redirection", "purify-negative-status", "surviving-target-stops-movement", "defeated-target-occupation"};
     return mission;
 }
@@ -4046,7 +4136,8 @@ StoryMission seelieRoadOfSmallLights(bool fullPractice = false)
         piece("vesper", "Prince Vesper", 1, 2, 1),
         piece("flight_screen", "Fey Messenger", 1, 2, 2),
         piece("fairy_sling", "Gloom Fairy", 2, 5, 4),
-        piece("bristle_rebirth", "Bristlejack", 2, 6, 3),
+        piece("bristle_rebirth", "Bristlejack", 2, 4, 3),
+        piece("fairy_punch", "Gloom Fairy", 2, 6, 3),
         piece("widow_griffin", "Widowroot", 2, 5, 6),
         piece("fairy_spark", "Gloom Fairy", 2, 4, 4)};
     mission.playerResources = 0;
@@ -4078,9 +4169,9 @@ StoryMission seelieRoadOfSmallLights(bool fullPractice = false)
             "NETTLE GETS READY", "The enemy turn ends. Nettle is ready to act on foot.",
             "This step could not run."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "nettle", 6, 3,
-            "Punch", "PUNCH THE BRISTLEJACK",
-            "Nettle now has 1 Health. Use Punch on the Bristlejack beside her at D7.",
-            "Use Nettle's Punch on the glowing Bristlejack.", "bristle_rebirth"),
+            "Punch", "PUNCH THE FAIRY",
+            "Nettle has 1 Health. Avoid the Bristlejack's retaliation. Punch the Fairy at D7.",
+            "Use Nettle's Punch on the glowing Fairy.", "fairy_punch"),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "SEND IN THE GRIFFIN", "Use End Turn. The Griffin can cross the row next.", "Use End Turn."),
         scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
@@ -4088,7 +4179,7 @@ StoryMission seelieRoadOfSmallLights(bool fullPractice = false)
             "This step could not run."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "griffin", 5, 6,
             "Griffin Flight", "FLY AND ATTACK",
-            "Use Griffin Flight on the Widowroot at G6. The Griffin can cross pieces. The Widowroot survives this hit, so the Griffin cannot take its square.",
+            "Use Griffin Flight on the Widowroot at G6. Dive Attack adds 1 damage from this distance. The Widowroot survives the 2 damage, so the Griffin cannot take its square.",
             "Use Griffin Flight on the glowing Widowroot.", "widow_griffin"),
         scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
             "VESPER IS NEXT", "Use End Turn to prepare Vesper's move.", "Use End Turn."),
@@ -4323,6 +4414,14 @@ StoryMission seelieQueensPriceRehearsal()
     mission.requiredSurvivorRoles = {"pavo", "lark"};
     mission.optionalRehearsal = true;
     mission.script = {
+        scriptedPieceAction(StoryActionKind::Attack, 1, "lark", 5, 2,
+            "Binding Song", "ROOT THE FAIRY",
+            "Use Binding Song from A6 on C6. The Fairy loses its regular actions next turn but can still use a button ability.",
+            "Target the Gloom Fairy on Lark's row.", "lark_screen_one"),
+        scripted(StoryActionKind::EndTurn, 1, {}, -1, -1,
+            "NEXT TURN", "Use End Turn to continue.", "Use End Turn."),
+        scripted(StoryActionKind::EndTurn, 2, {}, -1, -1,
+            "THE OPPONENT WAITS", "The opponent passes.", "Restart practice if this step stalls."),
         scriptedPieceAction(StoryActionKind::Attack, 1, "pavo", 2, 2,
             "Enchanting Pipes", "USE CONTROL",
             "Use Enchanting Pipes on the Bristlejack at C3. It joins your side without taking damage. You keep it through your next two turns. It goes back when the enemy starts the following turn.",
