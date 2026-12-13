@@ -74,4 +74,10 @@ The schema-17 Story checker read 97 cards from a temporary local TLS server. It 
 - Joni's lesson expects a healing aura that the server card lacks.
 - The automated player did not prove a win for Controlled Fall within 320 commands against a passive opponent.
 
-The generated database is a local snapshot. A release needs compatible readers for Blast and the new passives. Apply only reviewed differences against a fresh catalog. Earlier isolated assignments for other cards remain separate. No production assignment, deployment or live playtest took place.
+## Production rollout on December 13
+
+Release `c4c03d78ef49aab553bc89d8063497cd8dfa8281` is live at `/opt/bayou/releases/c4c03d7-20261213194124`. The cached Oracle build matched all four installed and running binaries. All four TLS endpoints passed hostname and certificate checks. The installer waited for the card server before restarting the other services. Each service reported zero restarts.
+
+The rollback backup remains on the server in `/var/lib/bayou/rollout-backups/c4c03d7-20261213T192116Z`. The production database stayed in place. An in-memory rehearsal matched the tested changes, then a single transaction updated 29 cards. All 15 tables matched the expected contents and passed integrity and foreign key checks. Account and starter deck rows and existing TLS and game configuration were unchanged. Earlier isolated assignments remain separate.
+
+Both public feeds matched their expected 97 cards. Schema 17 has all 29 updates. Schema 14 has 27 because it omits Blight and Detonate. Use the matching Windows client, since older clients can also reject the new passives or Blast. The packaged client passed all eight captures. The public Story check reproduced exactly the 19 findings above. No storefront publication or authenticated live playtest took place.
