@@ -471,12 +471,6 @@ constexpr float ResignDialogX = 220.0f;
 constexpr float ResignDialogY = 188.0f;
 constexpr float ResignDialogWidth = 360.0f;
 constexpr float ResignDialogHeight = 220.0f;
-constexpr float ActionChoiceDialogX = 176.0f;
-constexpr float ActionChoiceDialogWidth = 448.0f;
-constexpr float ActionChoiceHeaderHeight = 82.0f;
-constexpr float ActionChoiceRowHeight = 62.0f;
-constexpr float ActionChoiceFooterHeight = 52.0f;
-constexpr float ActionChoiceRowInset = 18.0f;
 // The player-enchantment drop test targets the owner banners.
 constexpr float GameLabelY = GameTopBarY;
 constexpr float GamePlayerReadoutWidth = GamePlayerBannerWidth;
@@ -1284,15 +1278,6 @@ int main(int argc, char** argv)
     std::optional<std::size_t> selectedHandIndex;
     std::optional<int> inspectedPieceId;
     std::optional<std::size_t> inspectedHandIndex;
-    struct PendingPieceActionChoice
-    {
-        int pieceId = 0;
-        int row = -1;
-        int column = -1;
-        std::vector<int> actionIndices;
-        int focusedOption = 0;
-    };
-    std::optional<PendingPieceActionChoice> pendingPieceActionChoice;
     std::optional<int> lastClickedPieceId;
     sf::Vector2f lastPieceClickPosition;
     float lastPieceClickTime = -10.0f;
@@ -2708,7 +2693,6 @@ int main(int argc, char** argv)
         dragActive = false;
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
         lastClickedPieceId.reset();
         pendingHandClickIndex.reset();
         inspectedPieceScroll = 0.0f;
@@ -3262,7 +3246,6 @@ int main(int argc, char** argv)
         selectedHandIndex.reset();
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
         lastClickedPieceId.reset();
         pendingHandClickIndex.reset();
         inspectedPieceScroll = 0.0f;
@@ -5837,7 +5820,6 @@ int main(int argc, char** argv)
         selectedHandIndex.reset();
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
     };
 
     auto enterStoryScriptStep = [&]() {
@@ -6122,7 +6104,6 @@ int main(int argc, char** argv)
         selectedHandIndex.reset();
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
         lastClickedPieceId.reset();
         pendingHandClickIndex.reset();
         inspectedPieceScroll = 0.0f;
@@ -6539,7 +6520,6 @@ int main(int argc, char** argv)
         selectedHandIndex.reset();
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
         lastClickedPieceId.reset();
         pendingHandClickIndex.reset();
         inspectedPieceScroll = 0.0f;
@@ -9145,8 +9125,19 @@ int main(int argc, char** argv)
         sendGamePacket(packet);
     };
 
+    // The offline drag replay observes submissions at the send boundary so a
+    // second submission cannot be masked by a spent action or a moved target.
+    int capturePieceSubmissions = 0;
+    int captureSubmittedIndex = -1;
+    const auto observePieceSubmission = [&](int index) {
+        if (!captureRequest) return;
+        ++capturePieceSubmissions;
+        captureSubmittedIndex = index;
+    };
+
     auto sendMovePiece = [&](int pieceId, int row, int column,
                              int selectedActionIndex = -1) {
+        observePieceSubmission(selectedActionIndex);
         audioSystem.expect({audio::Intent::Kind::Action, pieceId, row, column, selectedActionIndex});
         if (storyMode && storyEngine)
         {
@@ -9182,6 +9173,7 @@ int main(int argc, char** argv)
 
     auto sendAttackPiece = [&](int attackerId, int row, int column,
                                int selectedActionIndex = -1) {
+        observePieceSubmission(selectedActionIndex);
         audioSystem.expect({audio::Intent::Kind::Action, attackerId, row, column, selectedActionIndex});
         if (storyMode && storyEngine)
         {
@@ -9215,23 +9207,38 @@ int main(int argc, char** argv)
         sendGamePacket(packet);
     };
 
+    const auto scriptedDragIndex = [&](const game_data::Piece& actor, int row, int column) {
+        if (!storyMode || storyStage != StoryStage::Objective || storyMissionStep < 0)
+            return -1;
+        const auto& mission = activeStoryMission();
+        if (storyMissionStep >= static_cast<int>(mission.script.size())) return -1;
+        const auto& step = mission.script[storyMissionStep];
+        if (!storyScriptActionRequiresPlayerInput(mission, step) ||
+            step.expectedActionProfile.empty() || storyPieceIdForRole(step.actorRole) != actor.id)
+            return -1;
+        if (step.targetRow >= 0 && (row != step.targetRow || column != step.targetColumn))
+            return -1;
+        if (!step.targetRole.empty())
+        {
+            const auto* target = gamePieceById(storyPieceIdForRole(step.targetRole));
+            if (!target || target->row != row || target->column != column) return -1;
+        }
+        return storyExpectedActionProfileIndex(step, actor).value_or(-1);
+    };
+
     auto requestPieceAction = [&](int pieceId, int row, int column) {
         const game_data::Piece* piece = gamePieceById(pieceId);
         if (piece == nullptr)
         {
             return;
         }
-        const int requiredActionIndex = piece->repeatActionIndex >= 0
-            ? piece->repeatActionIndex
-            : -1;
-        const game_data::PieceActionOutcome outcome = game_data::resolvePieceActionThroughHidden(
-            gameSnapshot.pieces,
-            gameSnapshot.holes,
-            *piece,
-            row,
-            column,
-            requiredActionIndex);
-        if (!outcome.action.legal)
+        // Pick the source action on the visible board. A hidden collision is
+        // resolved later by the engine using this same index, even on a Move.
+        const auto visible = game_data::piecesVisibleTo(gameSnapshot.pieces, piece->owner);
+        const auto action = firstLegalCardAction(
+            visible, gameSnapshot.holes, *piece, row, column,
+            scriptedDragIndex(*piece, row, column), &gameSnapshot.pieces);
+        if (!action.legal)
         {
             if (storyMode && storyStage == StoryStage::Objective &&
                 storyPopupPanels.empty())
@@ -9296,143 +9303,10 @@ int main(int argc, char** argv)
             return;
         }
 
-        std::vector<int> legalActionIndices;
-        if (requiredActionIndex >= 0)
-        {
-            legalActionIndices.push_back(requiredActionIndex);
-        }
+        if (action.attacks)
+            sendAttackPiece(pieceId, row, column, action.actionIndex);
         else
-        {
-            for (std::size_t index = 0; index < piece->actions.size(); ++index)
-            {
-                const game_data::PieceActionOutcome candidate =
-                    game_data::resolvePieceActionThroughHidden(
-                        gameSnapshot.pieces,
-                        gameSnapshot.holes,
-                        *piece,
-                        row,
-                        column,
-                        static_cast<int>(index));
-                if (candidate.action.legal)
-                {
-                    legalActionIndices.push_back(static_cast<int>(index));
-                }
-            }
-        }
-
-        preferExactDragPattern(gameSnapshot.pieces, *piece, row, column, legalActionIndices);
-        if (legalActionIndices.size() > 1)
-        {
-            pendingPieceActionChoice = PendingPieceActionChoice{
-                pieceId, row, column, std::move(legalActionIndices), 0};
-            storyCorrection.clear();
-            return;
-        }
-
-        const int selectedActionIndex = legalActionIndices.empty()
-            ? outcome.action.actionIndex
-            : legalActionIndices.front();
-        const game_data::PieceActionOutcome selectedOutcome =
-            game_data::resolvePieceActionThroughHidden(
-                gameSnapshot.pieces,
-                gameSnapshot.holes,
-                *piece,
-                row,
-                column,
-                selectedActionIndex);
-        const std::vector<game_data::Piece> sourceVisiblePieces =
-            game_data::piecesVisibleTo(gameSnapshot.pieces, piece->owner);
-        const game_data::ActionResolution selectedSourceAction =
-            game_data::resolvePieceAction(
-                sourceVisiblePieces,
-                gameSnapshot.holes,
-                *piece,
-                row,
-                column,
-                false,
-                selectedActionIndex);
-        if (!selectedSourceAction.legal)
-        {
-            emitUiSound(UiSound::Reject);
-            gameSnapshot.status =
-                "That printed action is no longer legal on the chosen square.";
-            return;
-        }
-        if (selectedSourceAction.attacks)
-        {
-            sendAttackPiece(pieceId, row, column, selectedActionIndex);
-        }
-        else
-        {
-            sendMovePiece(pieceId, row, column, selectedActionIndex);
-        }
-    };
-
-    auto submitPendingPieceActionChoice = [&](int optionIndex) {
-        if (!pendingPieceActionChoice || optionIndex < 0 ||
-            optionIndex >= static_cast<int>(
-                pendingPieceActionChoice->actionIndices.size()))
-        {
-            return;
-        }
-        const PendingPieceActionChoice choice = *pendingPieceActionChoice;
-        pendingPieceActionChoice.reset();
-        const game_data::Piece* piece = gamePieceById(choice.pieceId);
-        if (piece == nullptr)
-        {
-            return;
-        }
-        const int selectedActionIndex =
-            choice.actionIndices[static_cast<std::size_t>(optionIndex)];
-        const game_data::PieceActionOutcome selectedOutcome =
-            game_data::resolvePieceActionThroughHidden(
-                gameSnapshot.pieces,
-                gameSnapshot.holes,
-                *piece,
-                choice.row,
-                choice.column,
-                selectedActionIndex);
-        if (!selectedOutcome.action.legal)
-        {
-            emitUiSound(UiSound::Reject);
-            gameSnapshot.status =
-                "That printed action is no longer legal on the chosen square.";
-            return;
-        }
-        const std::vector<game_data::Piece> sourceVisiblePieces =
-            game_data::piecesVisibleTo(gameSnapshot.pieces, piece->owner);
-        const game_data::ActionResolution selectedSourceAction =
-            game_data::resolvePieceAction(
-                sourceVisiblePieces,
-                gameSnapshot.holes,
-                *piece,
-                choice.row,
-                choice.column,
-                false,
-                selectedActionIndex);
-        if (!selectedSourceAction.legal)
-        {
-            emitUiSound(UiSound::Reject);
-            gameSnapshot.status =
-                "That printed action is no longer legal on the chosen square.";
-            return;
-        }
-        if (selectedSourceAction.attacks)
-        {
-            sendAttackPiece(
-                choice.pieceId,
-                choice.row,
-                choice.column,
-                selectedActionIndex);
-        }
-        else
-        {
-            sendMovePiece(
-                choice.pieceId,
-                choice.row,
-                choice.column,
-                selectedActionIndex);
-        }
+            sendMovePiece(pieceId, row, column, action.actionIndex);
     };
 
     auto sendUseAbility = [&](int pieceId, bool sacrifice = false) {
@@ -10168,7 +10042,6 @@ int main(int argc, char** argv)
         selectedHandIndex.reset();
         inspectedPieceId.reset();
         inspectedHandIndex.reset();
-        pendingPieceActionChoice.reset();
         lastClickedPieceId.reset();
         pendingHandClickIndex.reset();
         inspectedPieceScroll = 0.0f;
@@ -10424,223 +10297,6 @@ int main(int argc, char** argv)
     #include "screens/story_intro_screen.inl"
 
     #include "screens/deck_select_screen.inl"
-
-    const auto actionChoiceDialogHeight = [&]() {
-        const std::size_t count = pendingPieceActionChoice
-            ? pendingPieceActionChoice->actionIndices.size()
-            : 0;
-        return ActionChoiceHeaderHeight +
-            ActionChoiceRowHeight * static_cast<float>(count) +
-            ActionChoiceFooterHeight;
-    };
-    const auto actionChoiceDialogY = [&]() {
-        return (ui_canvas::Height - actionChoiceDialogHeight()) * 0.5f;
-    };
-    const auto actionChoiceOptionAt = [&](sf::Vector2f point)
-        -> std::optional<int> {
-        if (!pendingPieceActionChoice)
-        {
-            return std::nullopt;
-        }
-        const float firstY = actionChoiceDialogY() + ActionChoiceHeaderHeight;
-        const float left = ActionChoiceDialogX + ActionChoiceRowInset;
-        const float width = ActionChoiceDialogWidth - ActionChoiceRowInset * 2.0f;
-        for (std::size_t index = 0;
-             index < pendingPieceActionChoice->actionIndices.size();
-             ++index)
-        {
-            const float top = firstY +
-                static_cast<float>(index) * ActionChoiceRowHeight + 4.0f;
-            if (isInsideRect(
-                    point,
-                    left,
-                    top,
-                    width,
-                    ActionChoiceRowHeight - 8.0f))
-            {
-                return static_cast<int>(index);
-            }
-        }
-        return std::nullopt;
-    };
-    const auto actionChoiceCancelRect = [&]() {
-        const float dialogY = actionChoiceDialogY();
-        const float height = actionChoiceDialogHeight();
-        return sf::FloatRect(
-            {ActionChoiceDialogX + ActionChoiceDialogWidth - 104.0f,
-             dialogY + height - 39.0f},
-            {86.0f, 27.0f});
-    };
-    const auto drawActionChoicePopup = [&]() {
-        clearUiHoverTargets();
-        if (!pendingPieceActionChoice)
-        {
-            return;
-        }
-        const game_data::Piece* piece =
-            gamePieceById(pendingPieceActionChoice->pieceId);
-        if (piece == nullptr)
-        {
-            pendingPieceActionChoice.reset();
-            return;
-        }
-
-        const float dialogHeight = actionChoiceDialogHeight();
-        const float dialogY = actionChoiceDialogY();
-        const sf::Vector2f pointer = window.mapPixelToCoords(
-            sf::Mouse::getPosition(window));
-        sf::RectangleShape overlay({ui_canvas::Width, ui_canvas::Height});
-        overlay.setPosition({ui_canvas::Left, 0.0f});
-        overlay.setFillColor(sf::Color(0, 0, 0, 188));
-        window.draw(overlay);
-        drawBeveledPlate(
-            window,
-            {ActionChoiceDialogX, dialogY},
-            {ActionChoiceDialogWidth, dialogHeight},
-            sf::Color(20, 25, 27, 252),
-            palette::SteelBright,
-            true,
-            11.0f);
-
-        drawCenteredText(
-            window,
-            displayFontOr(font),
-            "Choose Printed Action",
-            23,
-            {ActionChoiceDialogX + ActionChoiceDialogWidth * 0.5f,
-             dialogY + 24.0f},
-            sf::Color(250, 232, 188));
-        const std::string squareName =
-            std::string(1, static_cast<char>('A' + pendingPieceActionChoice->column)) +
-            std::to_string(pendingPieceActionChoice->row + 1);
-        drawCenteredText(
-            window,
-            font,
-            piece->name + " has multiple legal actions on " + squareName + ".",
-            13,
-            {ActionChoiceDialogX + ActionChoiceDialogWidth * 0.5f,
-             dialogY + 54.0f},
-            sf::Color(207, 211, 211));
-
-        const float rowX = ActionChoiceDialogX + ActionChoiceRowInset;
-        const float rowWidth = ActionChoiceDialogWidth - ActionChoiceRowInset * 2.0f;
-        if (const auto option = actionChoiceOptionAt(pointer))
-            observeUiHover(0xA0000000ULL + static_cast<std::uint64_t>(*option), true);
-        const float firstY = dialogY + ActionChoiceHeaderHeight;
-        for (std::size_t option = 0;
-             option < pendingPieceActionChoice->actionIndices.size();
-             ++option)
-        {
-            const int actionIndex = pendingPieceActionChoice->actionIndices[option];
-            if (actionIndex < 0 ||
-                actionIndex >= static_cast<int>(piece->actions.size()))
-            {
-                continue;
-            }
-            const game_data::ActionProfile& profile =
-                piece->actions[static_cast<std::size_t>(actionIndex)];
-            const ActionDescription description =
-                actionDescription(profile, static_cast<std::size_t>(actionIndex));
-            const float rowY = firstY +
-                static_cast<float>(option) * ActionChoiceRowHeight + 4.0f;
-            const bool hovered = isInsideRect(
-                pointer,
-                rowX,
-                rowY,
-                rowWidth,
-                ActionChoiceRowHeight - 8.0f);
-            const bool focused =
-                pendingPieceActionChoice->focusedOption == static_cast<int>(option);
-            drawBeveledPlate(
-                window,
-                {rowX, rowY},
-                {rowWidth, ActionChoiceRowHeight - 8.0f},
-                hovered || focused
-                    ? sf::Color(48, 69, 66, 252)
-                    : sf::Color(28, 36, 38, 248),
-                hovered
-                    ? sf::Color(148, 230, 204)
-                    : focused
-                        ? palette::SteelBright
-                        : sf::Color(95, 110, 108),
-                hovered || focused,
-                7.0f);
-
-            const sf::Vector2f numberCenter{rowX + 24.0f, rowY + 27.0f};
-            drawLeagueSigil(numberCenter, 13.0f, palette::Jewel);
-            drawCenteredText(
-                window,
-                font,
-                std::to_string(option + 1),
-                12,
-                numberCenter,
-                sf::Color(255, 244, 210));
-            drawText(
-                window,
-                displayFontOr(font),
-                description.name,
-                17,
-                {rowX + 48.0f, rowY + 7.0f},
-                sf::Color(248, 239, 216),
-                rowWidth - 60.0f);
-
-            std::string summary = description.type + "  " + description.range;
-            const auto appendAmount = [&](std::string_view label, int amount) {
-                if (amount > 0)
-                {
-                    summary += "  " + std::string(label) + " " +
-                        std::to_string(amount);
-                }
-            };
-            appendAmount("DMG", description.damage);
-            appendAmount("HEAL", description.heal);
-            appendAmount("DISABLE", description.stun);
-            appendAmount("SLOW", description.slow);
-            appendAmount("COOLDOWN", description.cooldown);
-            appendAmount("CONTROL", description.control);
-            if (description.pull) summary += "  PULL";
-            if (description.lifedrain) summary += "  LIFEDRAIN";
-            if (description.push > 0)
-                summary += "  PUSH " + std::to_string(description.push);
-            if (!description.infest.empty())
-                summary += "  INFEST " + description.infest;
-            drawText(
-                window,
-                font,
-                summary,
-                12,
-                {rowX + 48.0f, rowY + 31.0f},
-                sf::Color(164, 210, 198),
-                rowWidth - 60.0f);
-        }
-
-        const sf::FloatRect cancel = actionChoiceCancelRect();
-        const bool cancelHovered = cancel.contains(pointer);
-        observeUiHoverRect(cancel.position.x, cancel.position.y, cancel.size.x, cancel.size.y, cancelHovered);
-            drawBeveledPlate(
-                window,
-                cancel.position,
-                cancel.size,
-                cancelHovered ? sf::Color(68, 46, 43) : sf::Color(38, 39, 40),
-                cancelHovered ? sf::Color(235, 145, 126) : sf::Color(91, 108, 116),
-                cancelHovered,
-                6.0f);
-        drawCenteredText(
-            window,
-            font,
-            "Cancel",
-            13,
-            cancel.position + cancel.size * 0.5f,
-            sf::Color(236, 224, 202));
-        drawText(
-            window,
-            font,
-            "Up/Down + Enter",
-            12,
-            {ActionChoiceDialogX + 20.0f,
-             dialogY + dialogHeight - 31.0f},
-            sf::Color(162, 165, 163));
-    };
 
     // ---- offline screenshot harness ---------------------------------------
     // Populates the account state the services would normally supply, then
@@ -11213,10 +10869,12 @@ int main(int argc, char** argv)
     // path. The target step's panelsBefore (or the genuine final aftermath)
     // remain queued; earlier modal panels are dismissed without writing
     // campaign progression.
-    // Exercise the same press/drag/release and target-choice paths as players.
+    // Exercise the same press/drag/release path as players.
     // Engine-only replays cannot detect an unreachable UI action.
-    const auto dragStoryPieceForCapture =
+    const auto dragPieceForCapture =
         [&](int actorId, int row, int column, int expectedActionIndex) {
+            capturePieceSubmissions = 0;
+            captureSubmittedIndex = -1;
             const auto* actor = gamePieceById(actorId);
             if (!actor || inspectedPieceId || inspectedHandIndex) return false;
             const auto start = boardFootprintCenter(
@@ -11229,14 +10887,9 @@ int main(int argc, char** argv)
             gameDragCurrentPos = target;
             gameDragActive = true;
             if (!finishGameDrag(target)) return false;
-            if (pendingPieceActionChoice)
-            {
-                const auto& choices = pendingPieceActionChoice->actionIndices;
-                const auto choice = std::find(choices.begin(), choices.end(), expectedActionIndex);
-                if (choice == choices.end()) return false;
-                submitPendingPieceActionChoice(static_cast<int>(choice - choices.begin()));
-            }
-            return !inspectedPieceId && !inspectedHandIndex;
+            return capturePieceSubmissions == (expectedActionIndex < 0 ? 0 : 1) &&
+                captureSubmittedIndex == expectedActionIndex &&
+                !gameDragActive && !draggingPieceId && !inspectedPieceId && !inspectedHandIndex;
         };
 
     const auto replayScriptedStoryForCapture =
@@ -11337,7 +10990,7 @@ int main(int argc, char** argv)
                                 "could not resolve the exact printed action at "
                                 "step " + std::to_string(previousStep + 1) + ".");
                         }
-                        if (!dragStoryPieceForCapture(
+                        if (!dragPieceForCapture(
                                 actorId, targetRow, targetColumn, *actionIndex))
                         {
                             return replayFailure("could not drag the unit to its target at step " +
@@ -11977,7 +11630,6 @@ int main(int argc, char** argv)
         lastDeckEditorClickedCardTitle.reset();
         revealedCardTitle.reset();
         starterDeckPickRequired = false;
-        pendingPieceActionChoice.reset();
         deckListOffset = 0;
         deckCardListOffset = 0;
         libraryOffset = 0;
@@ -12473,7 +12125,7 @@ int main(int argc, char** argv)
             }
             else if (screen == "story-input-open-moved")
             {
-                if (!dragStoryPieceForCapture(reedId, 3, 1, 0) ||
+                if (!dragPieceForCapture(reedId, 3, 1, 0) ||
                     !gamePieceById(reedId) || gamePieceById(reedId)->column != 1 ||
                     !storyCaptureSnapshotMatchesEngine())
                     failCaptureValidation("Open battle could not move Reed by dragging D1 to D2.");
@@ -12481,7 +12133,7 @@ int main(int argc, char** argv)
             else if (screen == "story-input-open-attacked")
             {
                 const int collectorId = storyPieceIdForRole("collector");
-                if (!dragStoryPieceForCapture(reedId, 3, 3, 1) ||
+                if (!dragPieceForCapture(reedId, 3, 3, 1) ||
                     gamePieceById(collectorId) || !gamePieceById(reedId) ||
                     gamePieceById(reedId)->column != 0 ||
                     !storyCaptureSnapshotMatchesEngine())
@@ -13515,7 +13167,7 @@ int main(int argc, char** argv)
             requestPieceAction(ambusherId, 5, 2);
             const auto* ambusher = gamePieceById(ambusherId);
             const auto* scout = gamePieceById(scoutId);
-            if (pendingPieceActionChoice || !ambusher || !scout ||
+            if (!ambusher || !scout ||
                 ambusher->row != 5 || ambusher->column != 1 ||
                 ambusher->actionState != 0 || scout->hidden || scout->health != 1 ||
                 scout->disabledTurns <= 0 || storyMissionStep != 11 || !storyPopupPanels.empty() ||
@@ -14656,7 +14308,7 @@ int main(int argc, char** argv)
                 selectedPieceId.reset();
                 if (gameSnapshot.pieces.size() != 3 || gamePieceById(kegId) ||
                     gameSnapshot.pieces[0].health != 2 || gameSnapshot.pieces[1].health != 2 ||
-                    gameSnapshot.pieces[2].health != 5 || pendingPieceActionChoice)
+                    gameSnapshot.pieces[2].health != 5)
                     throw std::runtime_error("Detonate did not resolve immediately with the expected damage.");
             }
         }
@@ -14901,30 +14553,77 @@ int main(int argc, char** argv)
         }
         else if (screen == "game-action-choice")
         {
-            seedCaptureMatch("action-choice");
-            const auto briar = std::find_if(
-                gameSnapshot.pieces.begin(),
-                gameSnapshot.pieces.end(),
-                [](const game_data::Piece& piece) {
-                    return piece.name == "Briar Whisperthorn";
-                });
-            const auto target = std::find_if(
-                gameSnapshot.pieces.begin(),
-                gameSnapshot.pieces.end(),
-                [](const game_data::Piece& piece) {
-                    return piece.name == "Bristlejack";
-                });
-            if (briar != gameSnapshot.pieces.end() &&
-                target != gameSnapshot.pieces.end())
-            {
-                requestPieceAction(briar->id, target->row, target->column);
-            }
-            if (!pendingPieceActionChoice ||
-                pendingPieceActionChoice->actionIndices.size() != 2)
-            {
-                failCaptureValidation(
-                    "Capture setup error: both legal Briar profiles were not offered.");
-            }
+            // Keep this capture key for callers that used to review the chooser.
+            // Each case presses, drags and releases once on a fresh board.
+            const auto setup = [&]() -> game_data::Piece& {
+                seedCaptureMatch("action-choice");
+                sandboxMode = true;
+                auto& target = gameSnapshot.pieces.at(1);
+                target.health = target.maxHealth = 4;
+                return gameSnapshot.pieces.at(0);
+            };
+            const auto drag = [&](const char* label, int row, int column, int index,
+                                  int health, int disabledTurns) {
+                const int id = gameSnapshot.pieces.front().id;
+                if (!dragPieceForCapture(id, row, column, index))
+                    failCaptureValidation(fmt::format("{} expected index {}, got {} submissions with index {}",
+                        label, index, capturePieceSubmissions, captureSubmittedIndex));
+                const auto& target = gameSnapshot.pieces.at(1);
+                if (target.health != health || target.disabledTurns != disabledTurns)
+                    failCaptureValidation(fmt::format("{} left {} Health and {} disabled turns",
+                        label, target.health, target.disabledTurns));
+            };
+
+            auto& reversed = setup();
+            std::swap(reversed.actions[0], reversed.actions[1]);
+            drag("Binding Briars first", 4, 3, 0, 4, 2);
+
+            setup().actions[0].canAttack = false;
+            drag("illegal first attack", 4, 3, 1, 4, 2);
+            setup().actions[0].state = 1;
+            drag("inactive first action", 4, 3, 1, 4, 2);
+            setup().repeatActionIndex = 1;
+            drag("forced repeat", 4, 3, 1, 4, 2);
+            setup();
+            drag("out of range", 7, 7, -1, 4, 0);
+
+            auto& walker = setup();
+            auto secondMove = walker.actions[0];
+            secondMove.nextState = 1;
+            walker.actions.push_back(secondMove);
+            drag("overlapping moves", 3, 3, 0, 4, 0);
+            if (gameSnapshot.pieces[0].column != 3 || gameSnapshot.pieces[0].actionState != 0)
+                failCaptureValidation("The first legal move did not resolve.");
+            auto& reversedWalker = setup();
+            reversedWalker.actions.insert(reversedWalker.actions.begin(), secondMove);
+            drag("reversed moves", 3, 3, 0, 4, 0);
+            if (gameSnapshot.pieces[0].column != 3 || gameSnapshot.pieces[0].actionState != 1)
+                failCaptureValidation("Reversing move order did not change the resulting stance.");
+
+            // A hidden occupant must not promote a later damaging action.
+            auto& scout = setup();
+            scout.actions[0].canAttack = false;
+            scout.actions.push_back(secondMove);
+            gameSnapshot.pieces[1].hidden = true;
+            drag("hidden blocker", 4, 3, 0, 4, game_data::HiddenRevealStunTurns);
+            if (gameSnapshot.pieces[1].hidden || gameSnapshot.pieces[0].column != 2)
+                failCaptureValidation("A hidden blocker must be revealed and stop the move.");
+
+            // Both ranged actions reach the same wide enemy. Only the second
+            // matches the specific diagonal square under the pointer.
+            auto& ranged = setup();
+            auto& wide = gameSnapshot.pieces[1];
+            wide.column = 2;
+            wide.width = 2;
+            ranged.actions[0].kind = static_cast<std::uint8_t>(game_data::ActionKind::Ranged);
+            ranged.actions[0].canMove = false;
+            ranged.actions[0].pattern = static_cast<std::uint8_t>(game_data::MovePattern::Ortho);
+            ranged.actions[1].kind = static_cast<std::uint8_t>(game_data::ActionKind::Ranged);
+            ranged.actions[1].pattern = static_cast<std::uint8_t>(game_data::MovePattern::Diag);
+            drag("wide enemy", 4, 3, 0, 3, 1);
+
+            setup();
+            drag("Thorn Strike first", 4, 3, 0, 3, 1);
         }
         else if (screen == "game-undefined-spell-popup" ||
                  screen == "game-undefined-spell-rejected")
@@ -15912,7 +15611,7 @@ int main(int argc, char** argv)
 
     auto drawStoryKeyboardFocus = [&]() {
         if (!storyMode || !storyKeyboardNavigationActive ||
-            pendingPieceActionChoice || resignConfirmPopupVisible ||
+            resignConfirmPopupVisible ||
             inspectedPieceId || inspectedHandIndex)
         {
             return;
@@ -16084,7 +15783,7 @@ int main(int argc, char** argv)
             deckUnsavedChangesPopupVisible, resignConfirmPopupVisible, addCardPopupVisible,
             giveStarterDeckPopupVisible, giveAllCardsPopupVisible, deleteUserPopupVisible,
             storySpoilerConfirmationVisible, !storyPopupPanels.empty(),
-            pendingPieceActionChoice.has_value(), inspectedPieceId.has_value(),
+            inspectedPieceId.has_value(),
             inspectedHandIndex.has_value(), inspectedDeckEditorCardTitle.has_value()};
         std::uint64_t mask = 0;
         for (std::size_t i = 0; i < std::size(dialogs); ++i)
@@ -16956,30 +16655,6 @@ int main(int argc, char** argv)
                     {
                         deckUnsavedChangesPopupVisible = false;
                         starterDeckExitTab = 0;
-                    }
-                    continue;
-                }
-
-                if (pendingPieceActionChoice)
-                {
-                    if (const std::optional<int> option =
-                            actionChoiceOptionAt(clickPos))
-                    {
-                        submitPendingPieceActionChoice(*option);
-                    }
-                    else
-                    {
-                        const sf::FloatRect cancel = actionChoiceCancelRect();
-                        const bool insideDialog = isInsideRect(
-                            clickPos,
-                            ActionChoiceDialogX,
-                            actionChoiceDialogY(),
-                            ActionChoiceDialogWidth,
-                            actionChoiceDialogHeight());
-                        if (cancel.contains(clickPos) || !insideDialog)
-                        {
-                            pendingPieceActionChoice.reset();
-                        }
                     }
                     continue;
                 }
@@ -18449,39 +18124,6 @@ int main(int argc, char** argv)
                     continue;
                 }
 
-                if (pendingPieceActionChoice)
-                {
-                    const int count = static_cast<int>(
-                        pendingPieceActionChoice->actionIndices.size());
-                    if (keyPressed->code == sf::Keyboard::Key::Escape)
-                    {
-                        pendingPieceActionChoice.reset();
-                    }
-                    else if (count > 0 &&
-                        (keyPressed->code == sf::Keyboard::Key::Up ||
-                         keyPressed->code == sf::Keyboard::Key::Left))
-                    {
-                        pendingPieceActionChoice->focusedOption =
-                            (pendingPieceActionChoice->focusedOption - 1 + count) % count;
-                    }
-                    else if (count > 0 &&
-                        (keyPressed->code == sf::Keyboard::Key::Down ||
-                         keyPressed->code == sf::Keyboard::Key::Right ||
-                         keyPressed->code == sf::Keyboard::Key::Tab))
-                    {
-                        pendingPieceActionChoice->focusedOption =
-                            (pendingPieceActionChoice->focusedOption + 1) % count;
-                    }
-                    else if (count > 0 &&
-                        (keyPressed->code == sf::Keyboard::Key::Enter ||
-                         keyPressed->code == sf::Keyboard::Key::Space))
-                    {
-                        submitPendingPieceActionChoice(
-                            pendingPieceActionChoice->focusedOption);
-                    }
-                    continue;
-                }
-
                 if (resignConfirmPopupVisible)
                 {
                     if (keyPressed->code == sf::Keyboard::Key::Escape)
@@ -18777,7 +18419,7 @@ int main(int argc, char** argv)
                 }
 
                 if (currentState == GameState::Game && storyMode &&
-                    !pendingPieceActionChoice && !resignConfirmPopupVisible)
+                    !resignConfirmPopupVisible)
                 {
                     storyKeyboardNavigationActive = true;
                     if (!storyPopupPanels.empty())
@@ -19685,12 +19327,7 @@ int main(int argc, char** argv)
         }
         else if (currentState == GameState::Game)
         {
-            if (pendingPieceActionChoice)
-            {
-                // Hover is drawn directly from the pointer so the underlying
-                // board controls remain inert while a profile is being chosen.
-            }
-            else if (resignConfirmPopupVisible)
+            if (resignConfirmPopupVisible)
             {
                 cancelResignButton.update(mousePos);
                 confirmResignButton.update(mousePos);
@@ -20130,11 +19767,7 @@ int main(int argc, char** argv)
             syncStoryGameKeyboardButtonFocus();
             drawGame();
             drawStoryKeyboardFocus();
-            if (pendingPieceActionChoice)
-            {
-                drawActionChoicePopup();
-            }
-            else if (resignConfirmPopupVisible)
+            if (resignConfirmPopupVisible)
             {
                 drawResignConfirmationPopup();
             }

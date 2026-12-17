@@ -11,26 +11,26 @@
 namespace bayou::client
 {
 
-void preferExactDragPattern(const std::vector<game_data::Piece>& pieces, const game_data::Piece& actor,
-                            int row, int column, std::vector<int>& choices)
+game_data::ActionResolution firstLegalCardAction(
+    const std::vector<game_data::Piece>& visible,
+    const std::array<std::uint8_t, game_data::BoardSquares>& holes,
+    const game_data::Piece& actor, int row, int column,
+    int scriptedIndex, const std::vector<game_data::Piece>* protectionBoard)
 {
-    if (choices.size() < 2 || actor.width != 1 || actor.height != 1) return;
-    const auto* target = game_data::findOtherPieceAt(pieces, actor, row, column);
-    if (!target || (target->width == 1 && target->height == 1) ||
-        (target->hidden && target->owner != actor.owner)) return;
+    const int required = actor.repeatActionIndex >= 0 ? actor.repeatActionIndex : scriptedIndex;
+    if (required >= 0)
+        return game_data::resolvePieceAction(visible, holes, actor, row, column, false, required, protectionBoard);
 
-    // Ranged legality considers the entire footprint. When a different
-    // action fits the actual drop square, honor that square's geometry.
-    int match = -1;
-    for (int index : choices)
+    // The selected card lists current-stance actions in their original order.
+    // Resolve one index at a time so impact scoring cannot reorder legal rows.
+    for (std::size_t i = 0; i < actor.actions.size(); ++i)
     {
-        const auto& action = actor.actions[index];
-        if (!game_data::actionPatternMatches(action.pattern, row - actor.row, column - actor.column,
-                                             action.minRange, action.maxRange)) continue;
-        if (match >= 0) return;
-        match = index;
+        if (actor.actions[i].state != actor.actionState) continue;
+        auto action = game_data::resolvePieceAction(
+            visible, holes, actor, row, column, false, static_cast<int>(i), protectionBoard);
+        if (action.legal) return action;
     }
-    if (match >= 0) choices.assign(1, match);
+    return {};
 }
 
 namespace

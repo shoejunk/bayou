@@ -5,8 +5,11 @@
 namespace bayou::client
 {
 
-void preferExactDragPattern(const std::vector<game_data::Piece>& pieces, const game_data::Piece& actor,
-                            int row, int column, std::vector<int>& choices);
+game_data::ActionResolution firstLegalCardAction(
+    const std::vector<game_data::Piece>& visible,
+    const std::array<std::uint8_t, game_data::BoardSquares>& holes,
+    const game_data::Piece& actor, int row, int column,
+    int scriptedIndex = -1, const std::vector<game_data::Piece>* protectionBoard = nullptr);
 const game_data::Piece* pieceByIdInSnapshot(const game_data::Snapshot& snapshot, int id);
 game_data::Piece* pieceByIdInSnapshotMutable(game_data::Snapshot& snapshot, int id);
 const game_data::Piece* pieceAtInSnapshot(const game_data::Snapshot& snapshot, int row, int column);

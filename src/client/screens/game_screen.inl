@@ -1663,16 +1663,15 @@
         bool draggedPieceDropValid = false;
         if (draggedPiece && draggedPieceSquare)
         {
-            const game_data::PieceActionOutcome outcome = game_data::resolvePieceActionThroughHidden(
-                boardSnapshot.pieces,
-                boardSnapshot.holes,
-                *draggedPiece,
-                draggedPieceSquare->first,
-                draggedPieceSquare->second);
+            const auto [row, column] = *draggedPieceSquare;
+            const auto visible = game_data::piecesVisibleTo(boardSnapshot.pieces, draggedPiece->owner);
+            const auto action = firstLegalCardAction(
+                visible, boardSnapshot.holes, *draggedPiece, row, column,
+                scriptedDragIndex(*draggedPiece, row, column), &boardSnapshot.pieces);
             draggedPieceDropValid = phase == game_data::Phase::Playing &&
                 (sandboxMode || boardSnapshot.activePlayer == me) &&
                 pieceCanTakeGameAction(*draggedPiece) &&
-                outcome.action.legal;
+                action.legal;
         }
         const std::optional<std::size_t> actingHandIndex =
             sceneSnapshot ? std::nullopt :
@@ -1796,9 +1795,9 @@
                     for (int c = 0; c < game_data::BoardSize; ++c)
                     {
                         const std::size_t idx = static_cast<std::size_t>(game_data::squareIndex(r, c));
-                        const game_data::ActionResolution action = game_data::resolvePieceAction(
-                            visiblePieces, boardSnapshot.holes, *highlightedPiece, r, c, false,
-                            highlightedPiece->repeatActionIndex);
+                        const auto action = firstLegalCardAction(
+                            visiblePieces, boardSnapshot.holes, *highlightedPiece, r, c,
+                            scriptedDragIndex(*highlightedPiece, r, c));
                         if (action.legal)
                         {
                             // Healing, control, and non-damaging status actions

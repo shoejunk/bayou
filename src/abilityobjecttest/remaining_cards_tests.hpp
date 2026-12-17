@@ -54,7 +54,7 @@ void testRemainingCards(Check check, const std::vector<card_data::Card>& catalog
         board.resize(2);
         board[1].health = 2;
         std::vector<bool> reachable(unit.actions.size());
-        bool unique = true;
+        bool followsCardOrder = true;
         // The profiles in this set are symmetric. Cover every distance,
         // both states and each type of destination, including a large enemy.
         for (int state : {0, 1})
@@ -71,17 +71,18 @@ void testRemainingCards(Check check, const std::vector<card_data::Card>& catalog
             board[1].column = owner == 3 ? std::max(0, dc - 1) : dc;
             if (board[1].row == 0 && board[1].column == 0) continue;
             const auto pieces = owner ? board : std::vector<Piece>{board.front()};
-            std::vector<int> legal;
+            int firstLegal = -1;
             for (int i = 0; i < static_cast<int>(unit.actions.size()); ++i)
             {
                 if (!resolvePieceAction(pieces, holes, pieces[0], dr, dc, false, i).legal) continue;
-                legal.push_back(i);
-                reachable[i] = true;
+                firstLegal = i;
+                break;
             }
-            bayou::client::preferExactDragPattern(pieces, pieces[0], dr, dc, legal);
-            unique &= legal.size() <= 1;
+            const auto selected = bayou::client::firstLegalCardAction(pieces, holes, pieces[0], dr, dc);
+            followsCardOrder &= selected.legal == (firstLegal >= 0) && selected.actionIndex == firstLegal;
+            if (selected.legal) reachable.at(selected.actionIndex) = true;
         }
-        expect(unique, "every drag is unambiguous");
+        expect(followsCardOrder, "every drag uses the first legal action in card order");
         expect(std::all_of(reachable.begin(), reachable.end(), [](bool b) { return b; }),
                "every printed action can be reached");
         if (!unit.activatedAbility && !unit.sacrificeAbility) continue;
