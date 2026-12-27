@@ -1,0 +1,53 @@
+name: Publish Gloomthorn to itch.io
+run-name: Gloomthorn Windows build ${{ github.run_number }}
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Preserve queued pushes and never interrupt an in-progress upload.
+concurrency:
+  group: gloomthorn-itch-windows
+  queue: max
+
+jobs:
+  publish:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    environment: itch-windows
+    env:
+      GLOOMTHORN_BUILD_NUMBER: ${{ github.run_number }}
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Windows client
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBAYOU_BUILD_SERVERS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+
+      - name: Build and check Windows release
+        run: |
+          ./deploy/package-client-release.ps1 -SkipZip
+          $exe = [IO.File]::ReadAllBytes("$PWD/dist/client/SteamTactics.exe")
+          $stamp = "BUILD $env:GLOOMTHORN_BUILD_NUMBER`0"
+          if (![Text.Encoding]::ASCII.GetString($exe).Contains($stamp)) {
+            throw "Packaged game is missing build $env:GLOOMTHORN_BUILD_NUMBER"
+          }
+
+      - name: Install Butler
+        run: |
+          $zip = "$env:RUNNER_TEMP/butler.zip"
+          curl.exe -fsSL --retry 3 https://broth.itch.zone/butler/windows-amd64/15.32.0/archive/default -o $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878') {
+            throw 'Butler download or checksum verification failed'
+          }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP/butler"
+
+      - name: Publish and verify Windows channel
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: ./deploy/publish-itch.ps1 -Butler "$env:RUNNER_TEMP/butler/butler.exe"

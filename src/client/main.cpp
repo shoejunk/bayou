@@ -5,6 +5,7 @@
 
 #include "client_audio.hpp"
 #include "client_board_layout.hpp"
+#include "client_build_identity.hpp"
 #include "client_card_text.hpp"
 #include "client_clock_warning.hpp"
 #include "client_config.hpp"
@@ -2085,7 +2086,7 @@ int main(int argc, char** argv)
         const float StampRight =
             window.getView().getCenter().x + window.getView().getSize().x * 0.5f - 112.0f;
         constexpr float StampY = 555.0f;
-        sf::Text version(font, "BUILD 1.0.0", type::Micro);
+        sf::Text version(font, bayou::client::build_identity::BuildStamp, type::Micro);
         version.setLetterSpacing(1.6f);
         version.setFillColor(sf::Color(181, 193, 197, 242));
         version.setOutlineColor(sf::Color(7, 13, 16, 220));

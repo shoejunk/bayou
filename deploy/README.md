@@ -153,6 +153,20 @@ The payment unit is installed but is not enabled automatically. Configure
 webhook signing secret, database path, listener address, and public URL before
 enabling `bayou-payments`.
 
+## Publish the Windows client to itch.io
+
+Each push to `main` queues [the Gloomthorn workflow](../.github/workflows/itch.yml).
+The workflow run number appears as `BUILD 123` on the title and main menu
+screens and as `build-123` on `shoejunk/steam-tactics:windows`. Local builds
+show `BUILD LOCAL` unless `GLOOMTHORN_BUILD_NUMBER` is set before building.
+
+GitHub's `itch-windows` environment allows deployments from the `main` branch
+and stores the Butler login in `BUTLER_API_KEY`. Rotate it in the environment
+settings. The publish step waits for itch.io to finish processing the upload.
+Re-run a failed job in Actions to retry with the same number. A retry skips
+the upload if that version is already complete or a newer build is live.
+Oracle service deployment runs separately.
+
 ## Connect the Main Client Card Editor
 
 The card editor is available from the main client after signing in with an admin account, on the Tools tab of the Admin screen. Point the client card server setting at the deployed card server.

@@ -2,7 +2,8 @@ param(
     [string]$BuildDirectory = "build",
     [string]$OutputDirectory = "dist/client",
     [string]$TlsCaFile = $env:BAYOU_TLS_CA_FILE,
-    [string]$TlsServerName = $env:BAYOU_TLS_SERVER_NAME
+    [string]$TlsServerName = $env:BAYOU_TLS_SERVER_NAME,
+    [switch]$SkipZip
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,6 +72,10 @@ Get-ChildItem $releasePath -Filter "*.dll" | Copy-Item -Destination $outputPath
 
 if (Test-Path $zipPath) {
     Remove-Item -Force $zipPath
+}
+if ($SkipZip) {
+    Write-Host "Packaged release client at $outputPath"
+    return
 }
 Compress-Archive -Path (Join-Path $outputPath "*") -DestinationPath $zipPath
 
