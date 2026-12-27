@@ -15,6 +15,7 @@ const sf::Color BrassDim = palette::BrassDim;
 const sf::Color Ink = palette::Ink;
 
 sf::Font* registeredDisplayFont = nullptr;
+bool liveUiInputEnabled = true;
 sf::Texture* registeredCornerThornTexture = nullptr;
 sf::Texture* registeredTitleFinialTexture = nullptr;
 sf::Texture* registeredRivetTexture = nullptr;
@@ -433,7 +434,7 @@ void drawMenuFrameLegacy(sf::RenderWindow& window, sf::Texture* borderTexture)
     drawRivet(window, {right - 35.0f, bottom - 31.0f}, 5.5f, withAlpha(palette::SteelBright, 225));
 }
 
-void drawMenuFrame(sf::RenderWindow& window)
+void drawMenuFrame(sf::RenderWindow& window, bool ornate)
 {
     // Frame the active view, not the maximum 16:9 canvas. On a 4:3 window the
     // widescreen gutters are cropped, so canvas-relative corners disappear.
@@ -458,6 +459,13 @@ void drawMenuFrame(sf::RenderWindow& window)
         10.0f,
         withAlpha(palette::SteelBright, 148),
         1.0f);
+
+    // Full-width headers and footer actions need clear corners and a
+    // continuous perimeter, including at the narrowest canvas width.
+    if (!ornate)
+    {
+        return;
+    }
 
     const float railLeft = left + 54.0f;
     const float railWidth = std::max(0.0f, frameSize.x - 108.0f);
@@ -529,6 +537,29 @@ void drawCornerBrackets(sf::RenderWindow& window, sf::Vector2f position, sf::Vec
 }
 }
 
+void setLiveUiInputEnabled(bool enabled)
+{
+    liveUiInputEnabled = enabled;
+}
+
+sf::Vector2f uiPointerPosition(const sf::RenderWindow& window)
+{
+    return liveUiInputEnabled
+        ? window.mapPixelToCoords(sf::Mouse::getPosition(window))
+        : sf::Vector2f{-10000.0f, -10000.0f};
+}
+
+bool uiLeftButtonDown()
+{
+    return liveUiInputEnabled && sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
+}
+
+bool uiShiftDown()
+{
+    return liveUiInputEnabled && (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
+        sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+}
+
 void setDisplayFont(sf::Font* font)
 {
     registeredDisplayFont = font;
@@ -596,15 +627,24 @@ void setMessageY(sf::Text& text, float y)
     centerText(text, 400.0f);
 }
 
+std::string singleLineText(std::string value)
+{
+    // Keep the index of each character stable for input selection and hit testing.
+    std::replace_if(value.begin(), value.end(), [](char c) {
+        return c == '\r' || c == '\n' || c == '\t';
+    }, ' ');
+    return value;
+}
+
 std::string elideToWidth(sf::Font& font, const std::string& value, unsigned int size, float maxWidth)
 {
-    sf::Text text(font, value, size);
+    std::string display = singleLineText(value);
+    sf::Text text(font, display, size);
     if (text.getLocalBounds().size.x <= maxWidth)
     {
-        return value;
+        return display;
     }
 
-    std::string display = value;
     while (!display.empty())
     {
         display.pop_back();
@@ -632,28 +672,45 @@ float logicalRenderScale(const sf::RenderTarget& target)
     const float viewportPixels =
         static_cast<float>(targetSize.y) * view.getViewport().size.y;
     const float scale = viewportPixels / view.getSize().y;
-    return std::clamp(scale, 1.0f, 8.0f);
+    return std::clamp(scale, 0.5f, 8.0f);
 }
 
 void drawCrispText(sf::RenderWindow& window, sf::Text& text)
 {
-    const float scale = logicalRenderScale(window);
-    if (scale <= 1.01f)
-    {
+    // Snap the pen, not the centre of the label. A centred label with an odd
+    // ink width otherwise blends every glyph across two columns at 1:1.
+    auto drawAligned = [&]() {
+        const sf::Vector2f position = text.getPosition();
+        const auto& view = window.getView();
+        const auto viewport = window.getViewport(view);
+        if (viewport.size.x > 0 && viewport.size.y > 0 && text.getRotation() == sf::degrees(0))
+        {
+            const auto pen = text.getTransform().transformPoint({0.0f, 0.0f});
+            const auto relative = pen - (view.getCenter() - view.getSize() * 0.5f);
+            const float dx = view.getSize().x / static_cast<float>(viewport.size.x);
+            const float dy = view.getSize().y / static_cast<float>(viewport.size.y);
+            text.move({std::round(relative.x / dx) * dx - relative.x,
+                       std::round(relative.y / dy) * dy - relative.y});
+        }
         window.draw(text);
+        text.setPosition(position);
+    };
+
+    const float scale = logicalRenderScale(window);
+    if (std::abs(scale - 1.0f) <= 0.01f)
+    {
+        drawAligned();
         return;
     }
 
-    // Glyphs are rasterized at the logical character size and then magnified by
-    // the view transform, which softens every edge. Rasterizing at the device
-    // size and scaling back down instead keeps text sharp at the size the
-    // layout already reserved for it.
+    // Fit the device raster to the same logical space, including the editor
+    // view whose labels would otherwise be downsampled in narrow windows.
     const unsigned int logicalSize = text.getCharacterSize();
     const auto rasterSize = static_cast<unsigned int>(
         std::lround(static_cast<float>(logicalSize) * scale));
     if (rasterSize == 0 || rasterSize == logicalSize)
     {
-        window.draw(text);
+        drawAligned();
         return;
     }
 
@@ -661,20 +718,32 @@ void drawCrispText(sf::RenderWindow& window, sf::Text& text)
     const sf::Vector2f originalScale = text.getScale();
     const sf::Vector2f originalOrigin = text.getOrigin();
     const float originalOutline = text.getOutlineThickness();
-    const float originalLetterSpacing = text.getLetterSpacing();
+    const auto logicalBounds = text.getLocalBounds();
 
     text.setCharacterSize(rasterSize);
-    // Origin and outline were expressed in logical units, so undo the raster
-    // magnification on both before the scale-down puts everything back.
-    text.setOrigin({originalOrigin.x / inverse, originalOrigin.y / inverse});
     if (originalOutline != 0.0f)
     {
         text.setOutlineThickness(originalOutline / inverse);
     }
-    text.setLetterSpacing(originalLetterSpacing);
-    text.setScale({originalScale.x * inverse, originalScale.y * inverse});
-
-    window.draw(text);
+    // Hinted advances change with font size. Keep long lines within their
+    // measured width and centre labels on the actual device-size glyphs.
+    const auto rasterBounds = text.getLocalBounds();
+    const float inverseX = logicalBounds.size.x > static_cast<float>(logicalSize) * 2.0f &&
+        rasterBounds.size.x > 0.0f
+        ? std::clamp(logicalBounds.size.x / rasterBounds.size.x, inverse * 0.92f, inverse * 1.08f)
+        : inverse;
+    sf::Vector2f origin{originalOrigin.x / inverseX, originalOrigin.y / inverse};
+    if (originalOrigin.x == logicalBounds.position.x + logicalBounds.size.x * 0.5f)
+    {
+        origin.x = rasterBounds.position.x + rasterBounds.size.x * 0.5f;
+    }
+    if (originalOrigin.y == logicalBounds.position.y + logicalBounds.size.y * 0.5f)
+    {
+        origin.y = rasterBounds.position.y + rasterBounds.size.y * 0.5f;
+    }
+    text.setOrigin(origin);
+    text.setScale({originalScale.x * inverseX, originalScale.y * inverse});
+    drawAligned();
 
     text.setScale(originalScale);
     text.setCharacterSize(logicalSize);
@@ -883,6 +952,13 @@ void drawFocusRing(
         cut + 2.0f,
         withAlpha(color, lineAlpha),
         2.0f);
+}
+
+void drawInsetFocusRing(sf::RenderWindow& window, sf::FloatRect bounds, float cut)
+{
+    constexpr sf::Vector2f inset{4.0f, 4.0f};
+    drawBrassFrame(window, bounds.position + inset, bounds.size - inset * 2.0f,
+        std::max(2.0f, cut - 2.0f), palette::FocusBright, 1.5f);
 }
 
 void drawMaterialPlate(
@@ -1273,9 +1349,9 @@ void drawValuePill(
             withAlpha(palette::SteelEdge, 132));
     }
 
-    // Numerals sit on the display face: a plaque number that matches body copy
-    // is the single clearest tell of an unstyled interface.
-    sf::Font& numeralFont = displayFontOr(font);
+    // The display face has small, old-style numerals. Use full-height digits
+    // on compact readouts like the queue timer and coin balance.
+    sf::Font& numeralFont = size.y <= 24.0f ? font : displayFontOr(font);
     unsigned int numeralSize = static_cast<unsigned int>(std::clamp(size.y * 0.60f, 10.0f, 26.0f));
     sf::Text text(numeralFont, value, numeralSize);
     const float available = size.x - leadingInset - 10.0f;
@@ -1324,7 +1400,8 @@ void drawSeparatorRule(sf::RenderWindow& window, sf::Vector2f position, float wi
     (void)ornament;
 }
 
-std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsigned int size, float maxWidth)
+std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsigned int size,
+                                  float maxWidth, TextWrap mode)
 {
     std::vector<std::string> lines;
     sf::Text measuringText(font, "", size);
@@ -1367,20 +1444,46 @@ std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsi
 
         const std::string word = value.substr(wordStart, position - wordStart);
         const std::string candidate = line.empty() ? word : line + " " + word;
-        if (line.empty() || fits(candidate))
+        if ((line.empty() && mode == TextWrap::Words) || fits(candidate))
         {
             line = candidate;
         }
         else
         {
-            pushLine();
-            line = word;
+            if (!line.empty()) pushLine();
+            if (mode == TextWrap::Words || fits(word))
+            {
+                line = word;
+                continue;
+            }
+            // A card label or player-supplied value can exceed an entire
+            // line. Keep every character accessible in wrapped details.
+            for (const char c : word)
+            {
+                if (!line.empty() && !fits(line + c)) pushLine();
+                line += c;
+            }
         }
     }
 
     if (!line.empty() || lines.empty())
     {
         lines.push_back(line);
+    }
+    if (mode == TextWrap::Paragraph && lines.size() > 1 &&
+        lines.back().find(' ') == std::string::npos && value.find('\n') == std::string::npos)
+    {
+        auto& previous = lines[lines.size() - 2];
+        auto split = previous.find(' ', previous.size() / 2);
+        if (split == std::string::npos) split = previous.rfind(' ');
+        for (; split != std::string::npos; split = previous.find(' ', split + 1))
+        {
+            const std::string tail = previous.substr(split + 1) + " " + lines.back();
+            if (!fits(tail)) continue;
+            lines.back() = tail;
+            previous.resize(split);
+            break;
+        }
     }
     return lines;
 }

@@ -1,12 +1,23 @@
-    // The shared drawRow puts its secondary line at y+25 with a 12px face, so at
-    // this row height the descenders were cut by the plate's bottom bevel. A
-    // single-line row also lets the role and the gold figure be columns instead
-    // of one run-together "Admin  |  Gold: 120" string.
+    // A shared prefix is not enough to identify an account. Keep the full
+    // target visible, especially in the destructive-action confirmation.
+    const auto drawAccountLine = [&](const std::string& value, unsigned int size,
+                                     sf::Vector2f leftCenter, sf::Color color, float maxWidth) {
+        sf::Text text(font, value, size);
+        while (size > 13 && text.getLocalBounds().size.x > maxWidth)
+            text.setCharacterSize(--size);
+        if (text.getLocalBounds().size.x > maxWidth)
+            text.setScale({maxWidth / text.getLocalBounds().size.x, 1.0f});
+        text.setFillColor(color);
+        centerText(text, leftCenter + sf::Vector2f{text.getGlobalBounds().size.x * 0.5f, 0.0f});
+        drawCrispText(window, text);
+    };
+
+    // Keep role and gold in separate columns, aligned with the account name.
     auto drawAdminUserRow =
         [&](float y, const network::AdminUserSummary& user, bool selected) {
         constexpr float RowX = 38.0f;
         constexpr float RowWidth = 704.0f;
-        constexpr float RowHeight = 40.0f;
+        constexpr float RowHeight = AdminUserRowHeight - 4.0f;
 
         drawBeveledPlate(
             window,
@@ -17,9 +28,8 @@
             selected,
             5.0f);
 
-        drawText(
-            window, font, user.username, 16, {RowX + 20.0f, y + 10.0f},
-            sf::Color(246, 238, 218), 340.0f);
+        drawAccountLine(user.username, 16, {RowX + 20.0f, y + RowHeight * 0.5f},
+                        sf::Color(246, 238, 218), 364.0f);
 
         // Only admins are badged; "Player" on every other row was noise.
         if (user.isAdmin)
@@ -27,54 +37,36 @@
             sf::Text badgeText(font, "ADMIN", 10);
             const float badgeWidth = badgeText.getLocalBounds().size.x + 16.0f;
             sf::RectangleShape badge({badgeWidth, 18.0f});
-            badge.setPosition({RowX + 400.0f, y + 11.0f});
+            badge.setPosition({RowX + 400.0f, y + 9.0f});
             badge.setFillColor(sf::Color(123, 79, 168, 60));
             badge.setOutlineThickness(1.0f);
             badge.setOutlineColor(sf::Color(150, 108, 206, 200));
             window.draw(badge);
             badgeText.setFillColor(sf::Color(178, 143, 224));
-            centerButtonText(badgeText, {RowX + 400.0f + badgeWidth * 0.5f, y + 20.0f});
+            centerButtonText(badgeText, {RowX + 400.0f + badgeWidth * 0.5f, y + 18.0f});
             drawCrispText(window, badgeText);
         }
 
         sf::Text gold(font, std::to_string(user.gold), 15);
         gold.setFillColor(palette::Gold);
         gold.setPosition(
-            {RowX + RowWidth - 24.0f - gold.getLocalBounds().size.x, y + 11.0f});
+            {RowX + RowWidth - 24.0f - gold.getLocalBounds().size.x, y + 9.0f});
         drawCrispText(window, gold);
     };
 
     auto drawAdminUsers = [&]() {
-        adminTabs.draw(window);
-        drawText(
-            window,
-            font,
-            "Signed in as " + signedInLabel(),
-            14,
-            {452.0f, 22.0f},
-            sf::Color(178, 186, 202),
-            212.0f);
-        drawText(
-            window,
-            font,
-            adminUsersTotalCount == 1
-                ? "1 account"
-                : std::to_string(adminUsersTotalCount) + " accounts",
-            14,
-            {452.0f, 44.0f},
-            sf::Color(248, 214, 112),
-            212.0f);
+        drawAdminHeader(adminUsersTotalCount == 1
+            ? "1 account"
+            : std::to_string(adminUsersTotalCount) + " accounts");
         adminBackButton.draw(window);
 
         drawPanel(window, {24.0f, 78.0f}, {752.0f, 68.0f});
         drawText(window, font, "Search", 16, {42.0f, 98.0f}, sf::Color::White);
         adminSearchInput.draw(window);
 
-        // The list plate starts 8px higher than its first row so the column
-        // captions have a header band of their own inside it. Previously the
-        // plate was exactly as tall as its rows and any caption placed inside
-        // was cut by the top border.
-        drawPanel(window, {24.0f, 152.0f}, {752.0f, 286.0f});
+        // Keep the column headings above the first row and the management panel
+        // clear of the status line below it.
+        drawPanel(window, {24.0f, 152.0f}, {752.0f, 268.0f});
         drawText(window, font, "ACCOUNT", 11, {46.0f, 158.0f}, sf::Color(154, 169, 174));
         sf::Text goldCaption(font, "GOLD", 11);
         goldCaption.setFillColor(sf::Color(154, 169, 174));
@@ -90,7 +82,7 @@
         }
         if (adminUsers.empty() && !pendingAdminUsersLoad)
         {
-            drawText(window, font, "No matching users", 18, {292.0f, 294.0f}, sf::Color(178, 186, 202));
+            drawCenteredText(window, font, "No matching users", 18, {400.0f, 296.0f}, sf::Color(178, 186, 202));
         }
 
         adminPrevPageButton.draw(window);
@@ -118,17 +110,13 @@
             // The action controls used to float loose on the backdrop, which is
             // the one place on this screen with no containing plate. Panelling
             // them also scopes them visibly to the selected account.
-            drawPanel(window, {24.0f, 448.0f}, {752.0f, 118.0f});
-            drawText(
-                window,
-                font,
-                "MANAGE " + adminUsers[*selectedAdminUser].username,
-                11,
-                {46.0f, 460.0f},
-                sf::Color(154, 169, 174),
-                180.0f);
-            drawText(window, font, "GOLD AMOUNT", 11, {236.0f, 460.0f},
+            drawPanel(window, {24.0f, 430.0f}, {752.0f, 120.0f});
+            drawText(window, font, "ACCOUNT ROLE", 11, {46.0f, 442.0f},
                      sf::Color(154, 169, 174));
+            drawText(window, font, "GOLD AMOUNT", 11, {236.0f, 442.0f},
+                     sf::Color(154, 169, 174));
+            drawAccountLine("MANAGE  " + adminUsers[*selectedAdminUser].username, 12,
+                            {376.0f, 449.0f}, palette::SteelBright, 344.0f);
             adminGoldInput.draw(window);
             adminGrantGoldButton.draw(window);
             adminRemoveGoldButton.draw(window);
@@ -148,7 +136,7 @@
                         font,
                         "You cannot revoke your own admin status.",
                         13,
-                        {40.0f, 484.0f},
+                        {40.0f, 466.0f},
                         sf::Color(248, 214, 112),
                         176.0f);
                 }
@@ -175,7 +163,7 @@
             drawPanel(window, {220.0f, 176.0f}, {360.0f, 248.0f});
             drawText(window, font, "Delete User", 28, {250.0f, 200.0f}, sf::Color(248, 224, 172), 300.0f);
             drawText(window, font, "Permanently delete account:", 16, {250.0f, 252.0f}, sf::Color(220, 224, 230), 300.0f);
-            drawText(window, font, adminUserDeleteTarget, 20, {250.0f, 276.0f}, sf::Color(248, 214, 112), 300.0f);
+            drawAccountLine(adminUserDeleteTarget, 20, {250.0f, 290.0f}, sf::Color(248, 214, 112), 300.0f);
             drawText(window, font, "This also removes their decks and", 13, {250.0f, 314.0f}, sf::Color(214, 150, 140), 300.0f);
             drawText(window, font, "cannot be undone.", 13, {250.0f, 332.0f}, sf::Color(214, 150, 140), 300.0f);
             cancelDeleteUserButton.draw(window);
@@ -203,14 +191,8 @@
             drawPanel(window, {190.0f, 132.0f}, {420.0f, buttonsY + 62.0f - 132.0f});
 
             drawText(window, font, "Add Card", 26, {220.0f, 150.0f}, sf::Color(248, 224, 172), 360.0f);
-            drawText(
-                window,
-                font,
-                "Add one copy to " + adminUsers[*selectedAdminUser].username + "'s collection",
-                14,
-                {220.0f, 182.0f},
-                sf::Color(220, 224, 230),
-                360.0f);
+            drawAccountLine("Add one copy to " + adminUsers[*selectedAdminUser].username,
+                            14, {220.0f, 192.0f}, sf::Color(220, 224, 230), 360.0f);
             drawText(window, font, "CARD NAME", 11, {240.0f, 208.0f},
                      sf::Color(154, 169, 174));
             adminCardInput.draw(window);
@@ -281,8 +263,8 @@
             window.draw(overlay);
             drawPanel(window, {190.0f, 160.0f}, {420.0f, 290.0f});
             drawText(window, font, "Top Up All Cards", 28, {220.0f, 184.0f}, sf::Color(248, 224, 172), 360.0f);
-            drawText(window, font, "Player: " + adminAllCardsTarget, 18,
-                {220.0f, 230.0f}, sf::Color(220, 224, 230), 360.0f);
+            drawAccountLine("Player: " + adminAllCardsTarget, 18, {220.0f, 242.0f},
+                            sf::Color(220, 224, 230), 360.0f);
             drawWrappedText(window, font,
                 "Bring every collectible card up to four copies. Existing quantities above four stay unchanged. Tokens are excluded.",
                 17, {220.0f, 270.0f}, sf::Color(220, 224, 230), 360.0f);
@@ -300,14 +282,8 @@
             window.draw(overlay);
             drawPanel(window, {190.0f, 138.0f}, {420.0f, 348.0f});
             drawText(window, font, "Give Starter Deck", 28, {220.0f, 162.0f}, sf::Color(248, 224, 172), 360.0f);
-            drawText(
-                window,
-                font,
-                "Adds every card in the deck to " + adminUsers[*selectedAdminUser].username + "'s collection",
-                15,
-                {220.0f, 200.0f},
-                sf::Color(220, 224, 230),
-                360.0f);
+            drawAccountLine("Give this deck to " + adminUsers[*selectedAdminUser].username,
+                            15, {220.0f, 210.0f}, sf::Color(220, 224, 230), 360.0f);
 
             for (std::size_t i = 0; i < starter_decks::Names.size(); ++i)
             {
@@ -317,7 +293,7 @@
                     {220.0f, AdminStarterDeckRowY + static_cast<float>(i) * AdminStarterDeckRowHeight},
                     {360.0f, AdminStarterDeckRowHeight - 4.0f},
                     starter_decks::Names[i],
-                    "Starter deck",
+                    "",
                     selectedAdminStarterDeck && *selectedAdminStarterDeck == i);
             }
 
@@ -327,5 +303,5 @@
                 confirmGiveStarterDeckButton.draw(window);
             }
         }
-        window.draw(messageText);
+        drawMenuNotice();
     };

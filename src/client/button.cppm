@@ -116,7 +116,7 @@ export struct Button
         }
 
         hovered = shape.getGlobalBounds().contains(mousePos);
-        pressed = hovered && sf::Mouse::isButtonPressed(sf::Mouse::Button::Left);
+        pressed = hovered && bayou::client::uiLeftButtonDown();
         shape.setFillColor(hovered ? sf::Color(34, 45, 49, 248) : sf::Color(22, 29, 32, 244));
         shape.setOutlineColor(hovered ? bayou::client::palette::SteelBright : bayou::client::palette::Steel);
         text.setFillColor(hovered ? sf::Color(255, 244, 215) : sf::Color(246, 232, 200));

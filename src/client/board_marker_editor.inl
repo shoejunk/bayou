@@ -25,11 +25,13 @@ public:
     void restore() { select(selected); }
     void ensureLoaded() { if (!loaded) load(); }
     void invalidate() { loaded=false; }
-    void capture()
+    void capture(bool showDelete = false)
     {
         definitions={{"Clover",marker_data::Eligibility::Friendly,marker_data::Effect::Heal,1},
                      {"Briar",marker_data::Eligibility::Enemy,marker_data::Effect::Damage,2}};
         loaded=true;
+        offset = 0;
+        deleting = showDelete;
         select(0);
         status="Offline review library";
     }
@@ -107,9 +109,11 @@ public:
                 }
                 return;
             }
-            name.setActive(name.contains(mouse));
-            strength.setActive(strength.contains(mouse));
-            imagePath.setActive(imagePath.contains(mouse));
+            for (InputBox* field : {&name, &strength, &imagePath})
+            {
+                field->setActive(field->contains(mouse));
+                if (field->isActive()) field->beginMouseSelection(mouse, false);
+            }
             return;
         }
         for (InputBox* field : {&name,&strength,&imagePath})
@@ -118,7 +122,6 @@ public:
     void update(sf::Vector2f mouse, float dt)
     {
         for (auto* button : {&eligibility,&effect,&create,&refresh,&remove,&saveButton}) button->update(mouse);
-        name.update(mouse); strength.update(mouse); imagePath.update(mouse);
         name.updateCursor(dt); strength.updateCursor(dt); imagePath.updateCursor(dt);
     }
     void draw(sf::RenderWindow& window)
@@ -137,11 +140,11 @@ public:
         }
         static constexpr const char* sides[]={"Friendly","Enemy","Any"};
         static constexpr const char* effects[]={"Heal","Damage"};
-        drawText(window,font,"NAME",13,{350,146},Muted);
-        drawText(window,font,"ELIGIBILITY (click to cycle)",13,{350,226},Muted);
-        drawText(window,font,"EFFECT (click to cycle)",13,{625,226},Muted);
-        drawText(window,font,"STRENGTH",13,{900,226},Muted);
-        drawText(window,font,"MARKER ART (optional asset path, e.g. characters/bloomMarker.png)",13,{350,306},Muted);
+        drawText(window,font,"NAME",15,{350,142},Muted);
+        drawText(window,font,"ELIGIBILITY (click to cycle)",15,{350,222},Muted);
+        drawText(window,font,"EFFECT (click to cycle)",15,{625,222},Muted);
+        drawText(window,font,"STRENGTH",15,{900,222},Muted);
+        drawText(window,font,"MARKER ART (optional asset path, e.g. characters/bloomMarker.png)",15,{350,302},Muted);
         imagePath.draw(window);
         name.draw(window);
         strength.draw(window);
@@ -153,8 +156,9 @@ public:
         if (deleting)
         {
             sf::RectangleShape overlay({1280,760}); overlay.setFillColor(sf::Color(0,0,0,185)); window.draw(overlay);
-            sf::RectangleShape modal({540,145}); modal.setPosition({370,320});modal.setFillColor(AccentDark); window.draw(modal);
-            drawText(window,font,"Delete this board marker?",22,{455,344},Ink);
+            drawRoundedPanel(window, {370, 286}, {540, 186}, Panel);
+            drawText(window,font,"Delete this board marker?",23,{404,308},Ink);
+            drawText(window,font,saved.name,17,{404,351},Muted,472.0f);
             EditorButton yes(font,"Delete",{480,400},{145,42},Warn), no(font,"Cancel",{650,400},{145,42},AccentDark);
             yes.draw(window);no.draw(window);
         }

@@ -14,8 +14,8 @@
             window,
             font,
             std::string(storyCampaignName(storyCampaign)),
-            {400.0f, 31.0f},
-            {430.0f, 48.0f});
+            {400.0f, 44.0f},
+            {430.0f, 44.0f});
         drawCenteredText(
             window,
             font,
@@ -29,8 +29,8 @@
                     ? "Story complete. Try extra practice, or replay a favorite scene."
                     : "Replay an earlier entry, or continue the current one.",
             type::Body,
-            {400.0f, 65.0f},
-            palette::InkMuted);
+            {400.0f, 81.0f},
+            palette::Ink);
         if (missionCount > 0)
         {
             const int currentIndex = std::min(completed, missionCount - 1);
@@ -42,12 +42,12 @@
                     font,
                     currentAct,
                     14,
-                    {400.0f, 83.0f},
+                    {400.0f, 102.0f},
                     sf::Color(236, 204, 132));
                 drawBeveledPlate(
                     window,
-                    {84.0f, 96.0f},
-                    {632.0f, 30.0f},
+                    {84.0f, 116.0f},
+                    {632.0f, 28.0f},
                     sf::Color(12, 20, 21, 238),
                     palette::Steel,
                     false,
@@ -57,7 +57,7 @@
                     font,
                     "CURRENT GOAL: " + std::string(storyActShortGoal(storyCampaign, currentIndex)),
                     13,
-                    {400.0f, 111.0f},
+                    {400.0f, 130.0f},
                     sf::Color(222, 226, 218));
             }
         }
@@ -107,18 +107,11 @@
             {
                 button.setLabelSize(--entryLabelSize);
             }
-            button.draw(window, animationTime);
-            if (!unlocked)
-            {
-                // Keep the disabled entry legible without revealing later story
-                // beats before the player earns them.
-                sf::Text lockedTitle = button.text;
-                lockedTitle.setFillColor(sf::Color(176, 172, 158, 232));
-                drawCrispText(window, lockedTitle);
-            }
-
             const sf::Vector2f position = button.shape.getPosition();
             const sf::Vector2f size = button.shape.getSize();
+            // Centre the title below the badge and progress row.
+            centerButtonText(button.text, position + sf::Vector2f(size.x * 0.5f, 47.0f));
+            button.draw(window, animationTime);
             const bool storyScene =
                 missions[static_cast<std::size_t>(index)].objectiveSpec.kind ==
                 StoryObjectiveKind::StoryOnly;
@@ -195,8 +188,8 @@
             "Page " + std::to_string(storyMissionPage + 1) + " of " +
                 std::to_string(pageCount),
             type::Caption,
-            {443.0f, 544.0f},
-            palette::InkMuted);
+            {478.0f, 528.0f},
+            palette::Ink);
         storyMissionSelectBackButton.draw(window, animationTime);
         const int nextMission = std::min(completed, missionCount - 1);
         storyRestartCampaignButton.setVariant(ButtonVariant::Primary);
@@ -213,6 +206,6 @@
             window,
             font,
             "ARROWS/TAB: ENTRY  |  ENTER: OPEN  |  PAGE UP/DOWN: PAGE",
-            {400.0f, 573.0f},
+            {400.0f, 569.0f},
             640.0f);
     };

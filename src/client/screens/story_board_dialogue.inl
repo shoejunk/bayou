@@ -1,4 +1,3 @@
-    std::unordered_map<std::string, sf::FloatRect> storyTokenVisibleBounds;
     const auto storyPieceArtBounds = [&](const game_data::Piece& piece, int viewer) {
         auto cell = boardCellMetricsForViewer(piece.row, piece.column, viewer);
         sf::Vector2f anchor = boardFootprintAnchor(
@@ -13,7 +12,9 @@
             anchor = from + (anchor - from) * t;
             depth = fromCell.depthScale + (depth - fromCell.depthScale) * t;
         }
-        const auto target = pieceTargetRect(anchor, depth, true, piece.width, piece.height);
+        const auto& tokenPath = game_data::pieceTokenPathForState(piece);
+        const auto target = pieceVisualTarget(tokenPath, anchor, depth,
+            piece.owner == 2, piece.width, piece.height);
         const auto visibleBounds = [&](const std::string& path, int frames,
                                         bool animated) -> std::optional<sf::FloatRect> {
             if (path.empty()) return std::nullopt;
@@ -31,30 +32,6 @@
                 ? dimensions.y
                 : dimensions.x / frameCount;
             if (frameWidth == 0 || dimensions.y == 0) return std::nullopt;
-            const std::string cacheKey = path + ":" + std::to_string(frameCount);
-            auto found = storyTokenVisibleBounds.find(cacheKey);
-            if (found == storyTokenVisibleBounds.end())
-            {
-                // Union the visible pixels of every frame once. Wings and idle
-                // motion need room too; transparent padding is not a hover target.
-                const sf::Image pixels = texture->copyToImage();
-                const auto* rgba = pixels.getPixelsPtr();
-                unsigned int left = frameWidth, top = dimensions.y, right = 0, bottom = 0;
-                for (unsigned int y = 0; y < dimensions.y; y += 2)
-                    for (unsigned int x = 0; x < frameWidth * frameCount; x += 2)
-                        if (rgba[(static_cast<std::size_t>(y) * dimensions.x + x) * 4 + 3] > 32)
-                        {
-                            const unsigned int frameX = x % frameWidth;
-                            left = std::min(left, frameX); right = std::max(right, frameX);
-                            top = std::min(top, y); bottom = std::max(bottom, y);
-                        }
-                sf::FloatRect visible{{0.0f, 0.0f}, {1.0f, 1.0f}};
-                if (left <= right && top <= bottom)
-                    visible = {{static_cast<float>(left) / frameWidth, static_cast<float>(top) / dimensions.y},
-                        {static_cast<float>(std::min(right + 2, frameWidth) - left) / frameWidth,
-                         static_cast<float>(std::min(bottom + 2, dimensions.y) - top) / dimensions.y}};
-                found = storyTokenVisibleBounds.emplace(cacheKey, visible).first;
-            }
             const bool usesLogicalFrameSize = hasSquareCells &&
                 static_cast<float>(dimensions.y) > AnimationLogicalFrameSize;
             const float sourceWidth = usesLogicalFrameSize
@@ -67,13 +44,15 @@
                 target.size.x / sourceWidth,
                 target.size.y / sourceHeight);
             const sf::Vector2f fitted{frameWidth * scale, dimensions.y * scale};
-            const auto visible = found->second;
-            const float x = piece.owner == 2 ? 1.0f - visible.position.x - visible.size.x : visible.position.x;
+            const auto visible = visibleFrameBounds(path, *texture, frameCount);
+            const float x = piece.owner == 2
+                ? static_cast<float>(frameWidth) - visible.position.x - visible.size.x
+                : static_cast<float>(visible.position.x);
             return sf::FloatRect{target.position + (target.size - fitted) * 0.5f +
-                sf::Vector2f{x * fitted.x - 4.0f, visible.position.y * fitted.y - 4.0f},
-                {visible.size.x * fitted.x + 8.0f, visible.size.y * fitted.y + 8.0f}};
+                sf::Vector2f{x * scale - 4.0f, visible.position.y * scale - 4.0f},
+                {visible.size.x * scale + 8.0f, visible.size.y * scale + 8.0f}};
         };
-        auto bounds = visibleBounds(game_data::pieceTokenPathForState(piece), 1, false);
+        auto bounds = visibleBounds(tokenPath, 1, false);
         const auto include = [&](const std::optional<sf::FloatRect>& other) {
             if (!other) return;
             if (!bounds) { bounds = other; return; }
@@ -91,55 +70,135 @@
         return bounds.value_or(target);
     };
 
-    // Search open space around the speaker before settling for a distant gap.
-    // One bubble is visible at a time, with a strong penalty for hiding its speaker.
-    const auto placeStoryOverlay = [&](sf::Vector2f size,
-                                       std::span<const game_data::Piece> pieces,
-                                       std::optional<int> speakerId, int viewer) {
-        const sf::FloatRect safe{{20.0f, 76.0f}, {760.0f, 378.0f}};
+    // Keep the speaker visible and try alternate line breaks before covering
+    // another figure. Measure the artwork once for all candidate bubble widths.
+    struct StoryOverlaySpace
+    {
+        struct Obstacle { sf::FloatRect bounds; float weight; bool base = false; };
+        sf::FloatRect safe;
         sf::Vector2f anchor{400.0f, 228.0f};
-        std::vector<sf::FloatRect> artwork;
+        std::vector<Obstacle> obstacles;
+
+        // Prefer an entirely open space. If only a plinth is in the way,
+        // try a different width at the same type size before accepting it.
+        enum class Clearance { Occupied, BaseOnly, Open };
+
+        struct Placement
+        {
+            sf::FloatRect bounds;
+            float score = std::numeric_limits<float>::max();
+            Clearance clearance = Clearance::Occupied;
+
+            bool betterThan(const Placement& other) const
+            {
+                return clearance != other.clearance
+                    ? clearance > other.clearance : score < other.score;
+            }
+        };
+
+        Placement place(sf::Vector2f size) const
+        {
+            Placement best;
+            if (size.x > safe.size.x || size.y > safe.size.y) return best;
+            const auto limit = safe.position + safe.size - size;
+            std::vector<float> xs{safe.position.x, limit.x, anchor.x - size.x * 0.5f,
+                anchor.x + 40.0f, anchor.x - size.x - 40.0f};
+            std::vector<float> ys{safe.position.y, limit.y,
+                anchor.y - size.y - 22.0f, anchor.y + 42.0f};
+            for (const auto& obstacle : obstacles)
+            {
+                const auto& rect = obstacle.bounds;
+                xs.push_back(rect.position.x - size.x - 4.0f);
+                xs.push_back(rect.position.x + rect.size.x + 4.0f);
+                ys.push_back(rect.position.y - size.y - 4.0f);
+                ys.push_back(rect.position.y + rect.size.y + 4.0f);
+            }
+            const auto constrain = [](std::vector<float>& positions, float low, float high) {
+                for (auto& p : positions) p = std::clamp(p, low, high);
+                std::sort(positions.begin(), positions.end());
+                positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
+            };
+            constrain(xs, safe.position.x, limit.x);
+            constrain(ys, safe.position.y, limit.y);
+            for (float x : xs) for (float y : ys)
+            {
+                const auto offset = sf::Vector2f{x, y} + size * 0.5f - anchor;
+                Placement candidate{{{x, y}, size},
+                    std::abs(offset.x) + std::abs(offset.y), Clearance::Open};
+                for (const auto& [rect, weight, base] : obstacles)
+                {
+                    if (!candidate.betterThan(best)) break;
+                    if (const auto overlap = candidate.bounds.findIntersection(rect))
+                    {
+                        candidate.score += overlap->size.x * overlap->size.y * weight;
+                        candidate.clearance = std::min(candidate.clearance,
+                            base ? Clearance::BaseOnly : Clearance::Occupied);
+                    }
+                }
+                if (candidate.betterThan(best)) best = candidate;
+            }
+            return best;
+        }
+    };
+
+    const auto storyOverlaySpace = [&](std::span<const game_data::Piece> pieces,
+                                       std::optional<int> speakerId, int viewer,
+                                       std::span<const HealthBadge> badges, bool detail = false) {
+        // Dialogue hides the two player banners and can use the side margins.
+        // Hover details leave both banners and the clock accessible.
+        const float inset = detail ? (usesCompactGameHud(window) ? 20.0f : 64.0f)
+            : 20.0f - (window.getView().getSize().x - ui_canvas::LegacyWidth) * 0.5f;
+        StoryOverlaySpace space;
+        space.safe = {{inset, 76.0f}, {800.0f - 2.0f * inset, 378.0f}};
+        // In play a badge can be partway through a move, lunging or offset
+        // to clear another unit. The briefing preview has only fixed pieces.
+        const auto protectHealth = [&](sf::Vector2f center) {
+            space.obstacles.push_back({{center - sf::Vector2f{15.0f, 18.0f}, {30.0f, 33.0f}}, 18.0f});
+        };
+        for (const auto& badge : badges) protectHealth(badge.center);
         for (const auto& piece : pieces)
         {
             const auto bounds = storyPieceArtBounds(piece, viewer);
-            artwork.push_back(bounds);
-            if (speakerId == piece.id)
-                anchor = {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y + 18.0f};
-        }
-        std::vector<float> xs{safe.position.x, safe.position.x + safe.size.x - size.x,
-            anchor.x - size.x * 0.5f, anchor.x + 40.0f, anchor.x - size.x - 40.0f};
-        std::vector<float> ys{safe.position.y, safe.position.y + safe.size.y - size.y,
-            anchor.y - size.y - 18.0f, anchor.y + 42.0f};
-        for (const auto& rect : artwork)
-        {
-            xs.push_back(rect.position.x - size.x - 8.0f);
-            xs.push_back(rect.position.x + rect.size.x + 8.0f);
-            ys.push_back(rect.position.y - size.y - 8.0f);
-            ys.push_back(rect.position.y + rect.size.y + 8.0f);
-        }
-        sf::Vector2f best = safe.position;
-        float bestScore = std::numeric_limits<float>::max();
-        for (float x : xs) for (float y : ys)
-        {
-            sf::FloatRect candidate{{
-                std::clamp(x, safe.position.x, safe.position.x + safe.size.x - size.x),
-                std::clamp(y, safe.position.y, safe.position.y + safe.size.y - size.y)}, size};
-            const sf::Vector2f center = candidate.position + size * 0.5f;
-            float score = std::abs(center.x - anchor.x) + std::abs(center.y - anchor.y);
-            for (std::size_t i = 0; i < pieces.size(); ++i)
+            space.obstacles.push_back({bounds, speakerId == piece.id ? 100.0f : 10.0f});
+            if (!detail && !pieceMoveAnimations.contains(piece.id))
             {
-                if (const auto overlap = candidate.findIntersection(artwork[i]))
-                    score += overlap->size.x * overlap->size.y *
-                        (speakerId == pieces[i].id ? 100.0f : 10.0f);
+                // The painted plinth fills the width and about three quarters
+                // of the height of the square base texture.
+                const auto center = boardFootprintCenter(
+                    piece.row, piece.column, piece.width, piece.height, viewer);
+                const float side = PieceBaseArtworkCanvasWidth *
+                    boardCellMetricsForViewer(piece.row, piece.column, viewer).depthScale;
+                const sf::Vector2f size{side * piece.width, 0.75f * side * piece.height};
+                space.obstacles.push_back({{center - size * 0.5f, size}, 0.2f, true});
             }
-            if (score < bestScore) { bestScore = score; best = candidate.position; }
+            if (badges.empty())
+                protectHealth(boardFootprintHealthBadgeCenter(
+                    piece.row, piece.column, piece.width, piece.height, viewer, piece.owner));
+            else if (const auto attack = pieceAttackAnimations.find(piece.id);
+                     attack != pieceAttackAnimations.end())
+            {
+                const auto& effect = attack->second;
+                const auto impact = boardCellAnchor(boardCellMetricsForViewer(
+                    effect.targetRow, effect.targetColumn, viewer));
+                space.obstacles.push_back({{impact - sf::Vector2f{30.0f, 30.0f},
+                                            {60.0f, 60.0f}}, 10.0f});
+            }
+            if (speakerId == piece.id)
+                space.anchor = {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y + 18.0f};
         }
-        return sf::FloatRect{best, size};
+        if ((detail || !badges.empty()) && game_data::inBounds(storyTargetRow, storyTargetColumn))
+        {
+            const auto cell = boardCellMetricsForViewer(storyTargetRow, storyTargetColumn, viewer);
+            space.obstacles.push_back({{{cell.corners[3].x, cell.corners[0].y},
+                {cell.corners[2].x - cell.corners[3].x, cell.height}}, 18.0f});
+        }
+        return space;
     };
 
     const auto drawStorySpeechBubble = [&](const StoryPanel& panel,
                                            std::span<const game_data::Piece> pieces,
-                                           int viewer) {
+                                           int viewer, bool inGame = false,
+                                           std::span<const HealthBadge> badges = {}) {
         const std::optional<int> speakerId = storySpeakingPiece(panel, pieces);
         const auto speaker = std::find_if(pieces.begin(), pieces.end(),
             [&](const auto& piece) { return speakerId == piece.id; });
@@ -149,19 +208,51 @@
         // A guide heading or narrator never borrows the face in its artwork.
         const bool portrait = !portraitPath.empty() && storyPanelHasCharacterSpeaker(panel) &&
             (portraitPath.starts_with("cards/") || portraitPath.starts_with("characters/"));
-        constexpr float width = 354.0f;
-        constexpr float bodyWidth = width - 36.0f;
+        const auto space = storyOverlaySpace(pieces, speakerId, viewer, badges);
+        const std::string body(panel.text);
         unsigned int bodySize = 17;
-        float bodyHeight = 0.0f;
-        const auto measure = [&]() {
-            const auto lines = wrapText(font, std::string(panel.text), bodySize, bodyWidth);
-            return static_cast<float>(lines.size()) * (static_cast<float>(bodySize) + 4.0f);
+        float headerHeight = portrait ? 62.0f : 43.0f;
+        const auto textHeight = [&](float width, unsigned int size) {
+            return static_cast<float>(wrapText(font, body, size, width - 36.0f, TextWrap::Paragraph).size()) *
+                (static_cast<float>(size) + 4.0f);
         };
-        bodyHeight = measure();
-        while (bodySize > 15 && bodyHeight > 256.0f) { --bodySize; bodyHeight = measure(); }
-        const float headerHeight = portrait ? 62.0f : 43.0f;
-        const sf::Vector2f size{width, headerHeight + bodyHeight + 14.0f};
-        storySpeechBubbleBounds = placeStoryOverlay(size, pieces, speakerId, viewer);
+        StoryOverlaySpace::Placement best;
+        using Clearance = StoryOverlaySpace::Clearance;
+        const bool canDock = inGame && !portrait && !speakerId;
+        for (const unsigned int size : {17u, 16u, 15u})
+        {
+            for (const float width : {354.0f, 306.0f, 406.0f, 266.0f, 474.0f,
+                                      234.0f, 554.0f, 226.0f, 202.0f, 710.0f})
+            {
+                const auto fit = space.place({width, headerHeight + textHeight(width, size) + 14.0f});
+                if (fit.betterThan(best))
+                {
+                    best = fit;
+                    bodySize = size;
+                }
+                if (best.clearance == Clearance::Open) break;
+            }
+            if (best.clearance != Clearance::Occupied || canDock) break;
+        }
+
+        // A full practice board can have no gap at all. In that case use the
+        // empty command bar for narration and leave the whole position readable.
+        bool docked = false;
+        if (best.clearance != Clearance::Open && canDock)
+        {
+            for (const unsigned int size : {17u, 16u, 15u})
+            {
+                if (textHeight(578.0f, size) > 63.0f) continue;
+                docked = true;
+                best.bounds = {{20.0f, 467.0f}, {578.0f, 103.0f}};
+                headerHeight = 30.0f;
+                bodySize = size;
+                break;
+            }
+        }
+        storySpeechBubbleBounds = best.bounds;
+        const auto size = storySpeechBubbleBounds.size;
+        const float bodyWidth = size.x - 36.0f;
         const auto position = storySpeechBubbleBounds.position;
         const sf::Color paper(245, 237, 216);
         const sf::Color edge(88, 71, 46);
@@ -186,12 +277,22 @@
             }
             const sf::Vector2f direction = tip - base;
             const float distance = std::sqrt(direction.x * direction.x + direction.y * direction.y);
-            const sf::Vector2f tailTip = distance > 42.0f ? base + direction * (32.0f / distance) : tip;
-            if (distance > 42.0f) drawEdgeLine(window, tailTip, tip, 1.5f, edge);
-            sf::ConvexShape tail(3);
-            tail.setPoint(0, base - across); tail.setPoint(1, tailTip); tail.setPoint(2, base + across);
-            tail.setFillColor(paper); tail.setOutlineColor(edge); tail.setOutlineThickness(1.5f);
-            window.draw(tail);
+            // A long leader can run through intervening pieces and target
+            // squares. The portrait and selection ring still identify the
+            // speaker when there is no clear path for a short pointer.
+            const sf::Vector2f end = distance > 36.0f ? base + direction * (26.0f / distance) : tip;
+            const sf::Vector2f left{std::min(base.x - across.x, tip.x), std::min(base.y - across.y, tip.y)};
+            const sf::Vector2f right{std::max(base.x + across.x, tip.x), std::max(base.y + across.y, tip.y)};
+            const sf::FloatRect path{left, right - left};
+            if (distance > 5.0f && distance <= 72.0f &&
+                std::none_of(space.obstacles.begin(), space.obstacles.end(),
+                    [&](const auto& o) { return !o.base && path.findIntersection(o.bounds); }))
+            {
+                sf::ConvexShape tail(3);
+                tail.setPoint(0, base - across); tail.setPoint(1, end); tail.setPoint(2, base + across);
+                tail.setFillColor(paper); tail.setOutlineColor(edge); tail.setOutlineThickness(1.5f);
+                window.draw(tail);
+            }
             drawPieceSelectionRing(window, boardFootprintCenter(speaker->row, speaker->column,
                 speaker->width, speaker->height, viewer),
                 boardCellMetricsForViewer(speaker->row, speaker->column, viewer).depthScale,
@@ -221,36 +322,66 @@
             drawStorySpeakerPortraitInset("dialogue", portraitPath,
                 position + sf::Vector2f{37.0f, 31.0f}, 25.0f);
         drawText(window, font, std::string(panel.speaker), 16,
-            position + sf::Vector2f{portrait ? 72.0f : 18.0f, portrait ? 23.0f : 15.0f},
-            sf::Color(103, 68, 29), portrait ? 264.0f : bodyWidth);
-        const float textBottom = drawWrappedText(window, font, std::string(panel.text), bodySize,
-            position + sf::Vector2f{18.0f, headerHeight}, sf::Color(33, 33, 29), bodyWidth, 4.0f);
+            position + sf::Vector2f{portrait ? 72.0f : 18.0f, portrait ? 23.0f : docked ? 9.0f : 15.0f},
+            sf::Color(103, 68, 29), portrait ? size.x - 90.0f : bodyWidth);
+        if (docked && storyPopupPanels.size() > 1)
+            drawCenteredText(window, font, std::to_string(storyPopupPage + 1) + " of " +
+                std::to_string(storyPopupPanels.size()), 12, position + sf::Vector2f{534.0f, 18.0f}, edge);
+        const auto lines = wrapText(font, body, bodySize, bodyWidth, TextWrap::Paragraph);
+        float textBottom = position.y + headerHeight;
+        for (const auto& line : lines)
+        {
+            drawText(window, font, line, bodySize, {position.x + 18.0f, textBottom}, sf::Color(33, 33, 29));
+            textBottom += static_cast<float>(bodySize) + 4.0f;
+        }
         if (captureRequest && (textBottom > position.y + size.y - 7.0f ||
-            position.y + size.y > 454.5f))
+            position.y + size.y > (docked ? 570.5f : 454.5f)))
             failCaptureValidation("Story speech bubble text exceeds its board-safe bounds.");
+        if (captureRequest && !docked && best.clearance == Clearance::Occupied)
+            failCaptureValidation("Story dialogue obscures a unit, health badge, or target square.");
+        if (captureRequest && std::any_of(badges.begin(), badges.end(), [&](const HealthBadge& badge) {
+                const sf::Vector2f inset{11.0f, 11.0f};
+                return storySpeechBubbleBounds.findIntersection(
+                    sf::FloatRect{badge.center - inset, inset * 2.0f}).has_value();
+            }))
+            failCaptureValidation("Story speech bubble covers a visible health badge.");
+        return docked;
     };
 
-    const auto drawStoryDialogueFooter = [&]() {
-        drawBeveledPlate(window, {18.0f, 514.0f}, {764.0f, 80.0f},
-            sf::Color(12, 21, 21, 248), BoardBrassDim, false, 8.0f);
-        drawText(window, font, "Click the bubble or Continue", 14,
-            {38.0f, 534.0f}, BoardParchment, 320.0f);
-        drawText(window, font, std::to_string(storyPopupPage + 1) + " of " +
-            std::to_string(storyPopupPanels.size()), 12,
-            {38.0f, 557.0f}, BoardParchmentMuted, 200.0f);
-        storyPopupPreviousButton.setPosition({454.0f, 527.0f});
+    const auto drawStoryDialogueFooter = [&](bool docked) {
+        const bool paged = storyPopupPanels.size() > 1;
+        const bool finishing = storyCompleteAfterPopup && storyPopupPage + 1 >= storyPopupPanels.size();
+        // With a single page, there is no Previous button or page navigation.
+        // Keep the shortcut next to the action and leave the space under it clear.
+        const std::string hint = std::string(paged ? "Click the bubble" : "Click the bubble or press Enter") +
+            (finishing ? " to finish the mission." : " to continue.");
+        if (!docked)
+        {
+            drawBeveledPlate(window, {18.0f, 514.0f}, {764.0f, paged ? 80.0f : 66.0f},
+                sf::Color(12, 21, 21, 248), BoardBrassDim, false, 8.0f);
+            drawText(window, font, hint, paged ? 14 : 16,
+                {38.0f, paged ? 534.0f : 537.0f}, BoardParchment, paged ? 390.0f : 550.0f);
+            if (paged)
+                drawText(window, font, std::to_string(storyPopupPage + 1) + " of " +
+                    std::to_string(storyPopupPanels.size()), 12,
+                    {38.0f, 557.0f}, BoardParchmentMuted, 200.0f);
+        }
+        storyPopupPreviousButton.setPosition(docked ? sf::Vector2f{616.0f, 474.0f}
+                                                    : sf::Vector2f{454.0f, 527.0f});
         storyPopupPreviousButton.setSize({146.0f, 40.0f});
         storyPopupContinueButton.setPosition({616.0f, 527.0f});
         storyPopupContinueButton.setSize({146.0f, 40.0f});
-        storyPopupContinueButton.setLabel(storyPopupPage + 1 >= storyPopupPanels.size() &&
-            storyCompleteAfterPopup ? "Finish Mission" : "Continue");
+        storyPopupContinueButton.setLabel(finishing ? "Finish Mission" : "Continue");
         storyPopupContinueButton.setLabelSize(15);
         storyPopupPreviousButton.setLabelSize(15);
         if (storyPopupPage > 0) storyPopupPreviousButton.draw(window, animationTime);
         storyPopupContinueButton.draw(window, animationTime);
-        drawCenteredText(window, font,
-            "LEFT/RIGHT: PAGE  |  TAB: BUTTON  |  ENTER: ACTIVATE", 12,
-            {400.0f, 585.0f}, BoardParchmentMuted);
+        if (paged)
+            drawCenteredText(window, font,
+                "LEFT/RIGHT: PAGE  |  TAB: BUTTON  |  ENTER: ACTIVATE", 12,
+                {400.0f, 585.0f}, BoardParchmentMuted);
+        else if (docked)
+            drawCenteredText(window, font, hint, 14, {400.0f, 585.0f}, BoardParchment);
     };
 
     const StoryMission* cachedStorySceneMission = nullptr;

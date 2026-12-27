@@ -16,12 +16,12 @@
         if (storyComicPage == 0)
         {
             storySpeechBubbleBounds = {};
-            drawTitlePlaque(window, font, std::string(mission.title), {400.0f, 38.0f}, {704.0f, 58.0f});
+            drawTitlePlaque(window, font, std::string(mission.title), {400.0f, 37.0f}, {620.0f, 50.0f});
             const std::string actName(storyActName(storyCampaign, storyMissionIndex));
             if (!actName.empty())
             {
                 drawText(
-                    window, font, actName, 14, {48.0f, 78.0f},
+                    window, font, actName, 14, {48.0f, 70.0f},
                     sf::Color(236, 204, 132), 280.0f);
             }
             drawText(
@@ -35,7 +35,7 @@
                     : "STORY " + std::to_string(storyMissionIndex + 1) + " OF " +
                         std::to_string(storyNarrativeEntryCount(storyCampaign)),
                 14,
-                {48.0f, actName.empty() ? 82.0f : 96.0f},
+                {48.0f, actName.empty() ? 82.0f : 90.0f},
                 sf::Color(236, 204, 132),
                 260.0f);
             // Show the current lesson here. Source chapter references belong in
@@ -44,16 +44,15 @@
                 window,
                 font,
                 std::string(storyCampaignName(storyCampaign)),
-                10,
-                {360.0f, 76.0f},
-                sf::Color(190, 198, 214),
+                12,
+                {360.0f, 71.0f},
+                palette::Ink,
                 392.0f);
             if (!storyOnly)
             {
                 drawText(
                     window, font,
-                    elideToWidth(font, std::string(mission.lesson), 10, 392.0f),
-                    10, {360.0f, 90.0f}, sf::Color(190, 198, 214), 392.0f);
+                    std::string(mission.lesson), 12, {360.0f, 89.0f}, sf::Color(206, 216, 230), 392.0f);
             }
             std::string actGoal(storyActShortGoal(storyCampaign, storyMissionIndex));
             if (actGoal.empty())
@@ -62,30 +61,24 @@
             }
             const bool startsAct = storyMissionIndex == 0 ||
                 actName != storyActName(storyCampaign, storyMissionIndex - 1);
-            if (startsAct && !actGoal.empty())
+            const bool showActGoal = startsAct && !actGoal.empty();
+            if (showActGoal)
             {
                 drawBeveledPlate(
                     window,
-                    {352.0f, 103.0f},
-                    {408.0f, 27.0f},
+                    {360.0f, 110.0f},
+                    {392.0f, 24.0f},
                     sf::Color(12, 20, 21, 238),
                     palette::Steel,
 
                     false,
                     6.0f);
-                drawWrappedText(
-                    window,
-                    font,
-                    "ACT GOAL: " + actGoal,
-                    11,
-                    {360.0f, 105.0f},
-                    sf::Color(236, 204, 132),
-                    392.0f,
-                    0.0f);
+                drawCenteredText(window, font, "ACT GOAL: " + actGoal, 12,
+                    {556.0f, 122.0f}, sf::Color(236, 204, 132));
             }
 
-            const sf::Vector2f artPosition{48.0f, 112.0f};
-            const sf::Vector2f artSize{280.0f, 342.0f};
+            const sf::Vector2f artPosition{48.0f, 118.0f};
+            const sf::Vector2f artSize{280.0f, 390.0f};
             drawBeveledPlate(
                 window,
                 artPosition,
@@ -128,9 +121,9 @@
                 {artPosition.x + 56.0f, artPosition.y + artSize.y - 56.0f},
                 40.0f);
 
-            const sf::Vector2f bubblePosition{360.0f, 132.0f};
-            const sf::Vector2f bubbleSize{
-                392.0f, showMissionGoal ? 246.0f : 380.0f};
+            const sf::Vector2f bubblePosition{360.0f, showActGoal ? 144.0f : artPosition.y};
+            const float bubbleBottom = showMissionGoal ? 368.0f : artPosition.y + artSize.y;
+            const sf::Vector2f bubbleSize{392.0f, bubbleBottom - bubblePosition.y};
             drawBeveledPlate(
                 window,
                 bubblePosition,
@@ -205,7 +198,7 @@
                 const std::string survivorNames = storyRequiredSurvivorNames(mission);
                 const bool hasRequiredSurvivors = !survivorNames.empty();
                 const sf::Vector2f lessonPosition{
-                    360.0f, hasRequiredSurvivors ? 382.0f : 388.0f};
+                    360.0f, hasRequiredSurvivors ? 378.0f : 384.0f};
                 const int playerInputCount =
                     storyGuidedPlayerActionCount(mission);
                 const bool firstGuidedMission = mission.id == "mw01_river_teeth";
@@ -371,14 +364,18 @@
             prepareStoryScenePreview(mission);
             drawGame(&storyScenePreview, !storyOnly);
             drawTitlePlaque(window, font, std::string(mission.title),
-                {400.0f, 31.0f}, {704.0f, 46.0f});
+                {400.0f, 30.0f}, {620.0f, 42.0f});
             drawStorySpeechBubble(panel, storyScenePreview.pieces, 1);
             if (!storyOnly && storyComicPage + 1 >= panelCount)
             {
+                drawBeveledPlate(window, {34.0f, 464.0f}, {732.0f, 48.0f},
+                    sf::Color(10, 16, 18, 246), palette::SteelDim, false, 6.0f);
+                const std::string goal = "Goal: " + std::string(mission.objective);
+                const auto lines = wrapText(font, goal, 13, 704.0f);
+                const float goalTop = 488.0f - 7.0f * static_cast<float>(lines.size());
                 const float goalBottom = drawWrappedText(window, font,
-                    "Goal: " + std::string(mission.objective), 13,
-                    {48.0f, 466.0f}, BoardParchment, 704.0f, 2.0f);
-                if (captureRequest && goalBottom > 516.0f)
+                    goal, 13, {48.0f, goalTop}, BoardParchment, 704.0f, 1.0f);
+                if (captureRequest && goalBottom > 512.0f)
                     failCaptureValidation("Dialogue goal summary exceeds its footer.");
             }
         }
@@ -449,7 +446,7 @@
                 std::to_string(panelCount),
             type::Caption,
             {progressCenterX, 538.0f},
-            palette::InkMuted);
+            palette::Ink);
         const float dotSpacing = optionalSkipVisible ? 10.0f : 14.0f;
         const float dotsWidth =
             static_cast<float>(std::max(0, panelCount - 1)) * dotSpacing;
@@ -468,6 +465,6 @@
             optionalSkipVisible
                 ? "LEFT/RIGHT: PAGE  |  TAB: CHOICE  |  ENTER: ACTIVATE  |  ESC: MISSIONS"
                 : "LEFT/RIGHT: PAGE  |  ENTER: CONTINUE  |  ESC: MISSIONS",
-            {400.0f, 573.0f},
+            {400.0f, 582.0f},
             640.0f);
     };

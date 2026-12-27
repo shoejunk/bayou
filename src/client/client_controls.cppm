@@ -123,8 +123,6 @@ private:
         style.state = active ? bayou::client::PlateState::Selected
             : hovered      ? bayou::client::PlateState::Hover
                            : bayou::client::PlateState::Normal;
-        style.focused = focusedIndex && *focusedIndex == index;
-        style.focusPhase = 0.0f;
         // An inactive tab is a lid, not a button: dropping the sheen and studs is
         // what lets the active one come forward.
         style.sheen = active ? 1.0f : 0.35f;
@@ -144,6 +142,11 @@ private:
                 sf::Color(132, 86, 176, hovered ? 34 : 20));
         }
         bayou::client::drawMaterialPlate(window, pos, tabSize, style);
+        if (focusedIndex == index)
+        {
+            // Adjacent tabs share an edge. An outside ring loses both sides.
+            bayou::client::drawInsetFocusRing(window, {pos, tabSize}, style.cut);
+        }
 
         if (active)
         {
@@ -156,21 +159,25 @@ private:
             window.draw(connector);
         }
 
-        // Tab labels are tracked caps in the display face when one is available:
-        // navigation type should never match the body copy it switches between.
-        unsigned int labelSize = active ? 19u : 18u;
-        sf::Text text(
-            bayou::client::displayFontOr(font),
-            labels[index],
-            labelSize);
-        while (labelSize > 12u && text.getLocalBounds().size.x > tabSize.x - 22.0f)
+        const auto drawLine = [&](const std::string& line, float y, unsigned int size) {
+            sf::Text text(bayou::client::displayFontOr(font), line, size);
+            text.setLetterSpacing(active ? 1.02f : 1.01f);
+            while (size > 12u && text.getLocalBounds().size.x > tabSize.x - 22.0f)
+                text.setCharacterSize(--size);
+            text.setFillColor(active || hovered ? bayou::client::palette::InkBright : bayou::client::palette::InkMuted);
+            bayou::client::centerButtonText(text, {pos.x + tabSize.x * 0.5f, pos.y + y});
+            bayou::client::drawCrispText(window, text);
+        };
+        const auto split = labels[index].find('\n');
+        if (split == std::string::npos)
         {
-            text.setCharacterSize(--labelSize);
+            drawLine(labels[index], tabSize.y * 0.52f, active ? 19u : 18u);
         }
-        text.setLetterSpacing(active ? 1.02f : 1.01f);
-        text.setFillColor(active || hovered ? bayou::client::palette::InkBright : bayou::client::palette::InkMuted);
-        bayou::client::centerButtonText(text, {pos.x + tabSize.x * 0.5f, pos.y + tabSize.y * 0.52f});
-        bayou::client::drawCrispText(window, text);
+        else
+        {
+            drawLine(labels[index].substr(0, split), tabSize.y * 0.31f, 17u);
+            drawLine(labels[index].substr(split + 1), tabSize.y * 0.70f, 17u);
+        }
     }
 };
 

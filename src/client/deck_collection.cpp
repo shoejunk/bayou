@@ -510,14 +510,17 @@ void drawScreenHeader(
 {
     // A band anchors the header so the plaque, identity and wallet each own a
     // column instead of being placed by eye and overlapping.
-    gradientRect(ui.window, {{0.0f, 0.0f}, {800.0f, 84.0f}}, sf::Color(6, 10, 11, 214), sf::Color(6, 10, 11, 0));
-    fillRect(ui.window, {{0.0f, 71.0f}, {800.0f, 1.0f}}, withAlpha(palette::Brass, 110));
-    fillRect(ui.window, {{0.0f, 72.0f}, {800.0f, 1.0f}}, sf::Color(0, 0, 0, 120));
+    const auto& view = ui.window.getView();
+    const float width = view.getSize().x - 26.0f;
+    const float leftEdge = view.getCenter().x - width * 0.5f;
+    gradientRect(ui.window, {{leftEdge, 14.0f}, {width, 70.0f}}, sf::Color(6, 10, 11, 214), sf::Color(6, 10, 11, 0));
+    fillRect(ui.window, {{leftEdge, 76.0f}, {width, 1.0f}}, withAlpha(palette::Brass, 110));
+    fillRect(ui.window, {{leftEdge, 77.0f}, {width, 1.0f}}, sf::Color(0, 0, 0, 120));
 
     // A left-anchored plaque, drawn here rather than through drawTitlePlaque:
     // that helper adds symmetric thorn finials at both ends, and once the plaque
     // stopped being centred the right finial floated unattached in open space.
-    const sf::FloatRect plaque{{24.0f, 19.0f}, {titleWidth, 50.0f}};
+    const sf::FloatRect plaque{{24.0f, 22.0f}, {titleWidth, 44.0f}};
 
     drawBeveledPlate(
         ui.window,
@@ -1149,9 +1152,16 @@ void drawDisabledButton(
         false,
         std::clamp(size.y * 0.20f, 5.0f, 11.0f));
 
-    sf::Text text(ui.font, label, 20);
+    sf::Text text(ui.displayFont, label, 20);
+    // Match the active button's horizontal inset even for a full court name and price.
+    const float maxWidth = size.x - 24.0f;
+    while (text.getCharacterSize() > 14 && text.getLocalBounds().size.x > maxWidth)
+    {
+        text.setCharacterSize(text.getCharacterSize() - 1);
+    }
+    text.setString(elideToWidth(ui.displayFont, label, text.getCharacterSize(), maxWidth));
     centerButtonText(text, position + size * 0.5f);
-    text.setFillColor(sf::Color(146, 148, 146, 205));
+    text.setFillColor(sf::Color(164, 166, 164, 222));
     drawCrispText(ui.window, text);
 }
 
@@ -1246,11 +1256,16 @@ void drawCardRow(const UiContext& ui, const CardRow& row)
     drawArtWindow(ui, art, card.imagePath, accent, 3.0f, true, 0.10f);
 
     const float textX = art.position.x + art.size.x + 10.0f;
-    // Reserve the right cluster so a long title elides instead of running under it.
-    const float rightCluster = 58.0f;
+    // Reserve the actual contents of the count column. Drag previews have
+    // no count, so the name can use that space as well.
+    const int shownCount = row.copyLimit > 0 ? row.copies : row.owned;
+    const bool showCount = row.copyLimit > 0 || row.showOwned;
+    const std::string count = showCount ? "x" + std::to_string(std::max(0, shownCount)) : "";
+    const float countWidth = showCount ? sf::Text(ui.font, count, 15).getLocalBounds().size.x : 0.0f;
+    const float rightCluster = showCount ? countWidth + 24.0f : 10.0f;
     const float textWidth = rect.position.x + rect.size.x - rightCluster - textX;
 
-    drawText(ui.window, ui.font, card.title, 15, {textX, rect.position.y + 5.0f}, palette::Ink, textWidth);
+    drawText(ui.window, ui.font, card.title, 15, {textX, rect.position.y + 3.0f}, palette::Ink, textWidth);
 
     std::string subline = hero ? std::string("Hero") : card.type;
     for (const std::string& trait : card.traits)
@@ -1262,7 +1277,11 @@ void drawCardRow(const UiContext& ui, const CardRow& row)
     const float availableWidth = rect.position.x + rect.size.x - 8.0f - textX;
     const float lineWidth = traitsText.getLocalBounds().size.x;
     if (lineWidth > availableWidth)
-        traitsText.setScale({availableWidth / lineWidth, 1.0f});
+    {
+        const float scale = std::max(0.88f, availableWidth / lineWidth);
+        traitsText.setString(elideToWidth(ui.font, subline, 11, availableWidth / scale));
+        traitsText.setScale({scale, 1.0f});
+    }
     traitsText.setPosition({textX, rect.position.y + rect.size.y - 17.0f});
     traitsText.setFillColor(palette::MutedDim);
     drawCrispText(ui.window, traitsText);
@@ -1271,22 +1290,18 @@ void drawCardRow(const UiContext& ui, const CardRow& row)
     // the same fact, and at row height neither was legible; the count going gold
     // when no more copies may be added carries the limit on its own.
     const float clusterRight = rect.position.x + rect.size.x - 12.0f;
-    const int shownCount = row.copyLimit > 0 ? row.copies : row.owned;
-    const int shownLimit = row.copyLimit;
-    if (row.copyLimit > 0 || row.showOwned)
+    if (showCount)
     {
-        const bool atLimit = shownLimit > 0 && shownCount >= shownLimit;
+        const bool atLimit = row.copyLimit > 0 && shownCount >= row.copyLimit;
         const sf::Color countColor = shownCount <= 0
             ? palette::MutedDim
             : (atLimit ? palette::BrassPale : palette::Muted);
-        const std::string count = "x" + std::to_string(std::max(0, shownCount));
-        sf::Text countText(ui.font, count, 15);
         drawText(
             ui.window,
             ui.font,
             count,
             15,
-            {clusterRight - countText.getLocalBounds().size.x, rect.position.y + 5.0f},
+            {clusterRight - countWidth, rect.position.y + 3.0f},
             countColor);
     }
 
@@ -1348,7 +1363,10 @@ void drawDeckRosterRow(
     const float curveWidth = 52.0f;
     const float textWidth = rect.position.x + rect.size.x - curveWidth - 34.0f - textX;
 
-    sf::Text name(ui.displayFont, elideToWidth(ui.displayFont, summary.name, 17, textWidth), 17);
+    // In a tall row the cost curve is wholly below the name. Only the
+    // legality seal occupies that line. Short army rows also carry a slot.
+    const float nameWidth = rect.size.y >= 58.0f ? rect.position.x + rect.size.x - 36.0f - textX : textWidth;
+    sf::Text name(ui.displayFont, elideToWidth(ui.displayFont, summary.name, 17, nameWidth), 17);
     name.setPosition({textX, rect.position.y + 8.0f});
     name.setFillColor(selected ? sf::Color(255, 246, 224) : palette::Ink);
     drawCrispText(ui.window, name);
@@ -1490,53 +1508,57 @@ void drawDeckDetailPanel(const UiContext& ui, sf::FloatRect rect, const DeckSumm
         return;
     }
 
-    // Only what fits on one row; the full spread is not worth overflowing for.
-    drawTraitChips(ui, {meterX, traitsLabelY + 14.0f}, rect.size.x - 44.0f, summary.traits, 1);
+    drawTraitChips(ui, {meterX, traitsLabelY + 14.0f},
+        layoutTraitChips(ui.font, rect.size.x - 44.0f, summary.traits));
 }
 
-float drawTraitChips(
-    const UiContext& ui,
-    sf::Vector2f origin,
-    float maxWidth,
-    const std::vector<std::pair<std::string, int>>& traits,
-    int maxRows)
+TraitChipRow layoutTraitChips(
+    sf::Font& font, float maxWidth, const std::vector<std::pair<std::string, int>>& traits)
 {
-    float x = origin.x;
-    float y = origin.y;
-    int row = 1;
+    TraitChipRow row;
+    float x = 0.0f;
+    const auto append = [&](const std::string& label, sf::Color accent) {
+        const float width = sf::Text(font, label, 11).getLocalBounds().size.x + 16.0f;
+        if (x + width > maxWidth) return false;
+        row.chips.push_back({label, accent, x, width});
+        x += width + 5.0f;
+        return true;
+    };
     for (const auto& [trait, count] : traits)
     {
-        if (trait.empty())
-        {
-            continue;
-        }
+        if (trait.empty()) continue;
         const std::string label = count > 0 ? trait + " " + std::to_string(count) : trait;
-        sf::Text text(ui.font, label, 11);
-        const float width = text.getLocalBounds().size.x + 16.0f;
-        if (x > origin.x && x + width > origin.x + maxWidth)
+        if (append(singleLineText(label), traitAccent(trait))) continue;
+
+        row.shortened = true;
+        const auto total = static_cast<std::size_t>(std::count_if(traits.begin(), traits.end(),
+            [](const auto& entry) { return !entry.first.empty(); }));
+        while (!append("+" + std::to_string(total - row.chips.size()), palette::InkMuted))
         {
-            if (row >= maxRows)
-            {
-                // Anything past the allowed rows is dropped rather than pushed out
-                // of the panel that owns this row.
-                break;
-            }
-            ++row;
-            x = origin.x;
-            y += 23.0f;
+            if (row.chips.empty()) break;
+            x = row.chips.back().x;
+            row.chips.pop_back();
         }
-        const sf::Color accent = traitAccent(trait);
+        break;
+    }
+    return row;
+}
+
+void drawTraitChips(const UiContext& ui, sf::Vector2f origin, const TraitChipRow& row)
+{
+    for (const auto& [label, accent, offset, width] : row.chips)
+    {
+        const sf::Vector2f position{origin.x + offset, origin.y};
         rowPlate(
             ui.window,
-            {{x, y}, {width, 19.0f}},
+            {position, {width, 19.0f}},
             withAlpha(mix(accent, sf::Color(10, 14, 15), 0.78f), 240),
             withAlpha(accent, 190),
             false,
             4.0f);
-        drawText(ui.window, ui.font, label, 11, {x + 8.0f, y + 3.0f}, mix(accent, palette::Ink, 0.55f));
-        x += width + 5.0f;
+        drawText(ui.window, ui.font, label, 11, position + sf::Vector2f(8.0f, 3.0f),
+            mix(accent, palette::Ink, 0.55f));
     }
-    return y + 23.0f;
 }
 
 // --- filter chips ----------------------------------------------------------
@@ -1994,27 +2016,21 @@ void drawCardFace(
     {
         typeLine = rarityLabel + Middot + typeLine;
     }
-    drawText(ui.window, ui.font, typeLine, 12, {textX, y}, rarityColor, textWidth);
-    y += 20.0f;
+    const float centerX = rect.position.x + rect.size.x * 0.5f;
+    drawCenteredText(ui.window, ui.font, elideToWidth(ui.font, typeLine, 12, textWidth), 12,
+        {centerX, y + 8.0f}, rarityColor);
+    y += 26.0f;
 
     // Stat block: health as a struck badge for anything that fights.
     if (hero || card.type == "Unit")
     {
         const int health = game_data::cardInt(card, "health", 0);
-        const auto badge = [&](sf::Vector2f position, const std::string& label, int value, sf::Color color) {
-            drawBeveledPlate(
-                ui.window,
-                position,
-                {56.0f, 26.0f},
-                withAlpha(mix(color, sf::Color(12, 16, 17), 0.76f), 244),
-                withAlpha(color, 200),
-                false,
-                5.0f);
-            drawText(ui.window, ui.font, label, 9, {position.x + 8.0f, position.y + 3.0f}, palette::MutedDim);
-            drawText(ui.window, ui.font, std::to_string(value), 14, {position.x + 8.0f, position.y + 11.0f}, color);
-        };
-        badge({textX + (textWidth - 56.0f) * 0.5f, y}, "HEALTH", health, sf::Color(150, 206, 156));
-        y += 34.0f;
+        const sf::Color color(150, 206, 156);
+        drawBeveledPlate(ui.window, {centerX - 50.0f, y}, {100.0f, 30.0f},
+            withAlpha(mix(color, sf::Color(12, 16, 17), 0.76f), 244), withAlpha(color, 200), false, 5.0f);
+        drawCenteredText(ui.window, ui.font, "HEALTH", 11, {centerX - 15.0f, y + 15.0f}, palette::InkMuted);
+        drawCenteredText(ui.window, ui.font, std::to_string(health), 16, {centerX + 27.0f, y + 15.0f}, color);
+        y += 38.0f;
     }
 
     // Rules text on a recessed panel, the way a card's text box is inset.
@@ -2022,7 +2038,8 @@ void drawCardFace(
     const float bodyBottom = rect.position.y + rect.size.y - (footer.empty() ? 16.0f : 32.0f);
     // Below about three lines the box only shows a clipped fragment, which reads
     // worse than leaving the rules to the panel that has room for them.
-    if (!body.empty() && bodyBottom - y > 46.0f)
+    if (!body.empty() && bodyBottom - y > 46.0f &&
+        15.0f * static_cast<float>(wrapText(ui.font, body, 12, textWidth).size()) + 4.0f <= bodyBottom - y)
     {
         const sf::FloatRect box{{textX - 5.0f, y - 3.0f}, {textWidth + 10.0f, bodyBottom - y + 4.0f}};
         fillRect(ui.window, box, sf::Color(6, 10, 11, 190));
@@ -2083,7 +2100,7 @@ void drawFactionTile(
     // Faction art fills the top of the tile and dissolves into the plate.
     const sf::FloatRect art{
         {rect.position.x + 11.0f, rect.position.y + 11.0f},
-        {rect.size.x - 22.0f, rect.size.y * 0.54f}};
+        {rect.size.x - 22.0f, rect.size.y * 0.50f}};
     fillRect(ui.window, art, sf::Color(4, 7, 8));
     if (sf::Texture* texture = style.art.empty() ? nullptr : ui.textures.load(style.art))
     {
@@ -2115,12 +2132,14 @@ void drawFactionTile(
     const sf::Vector2f crest{rect.position.x + rect.size.x * 0.5f, art.position.y + art.size.y - 12.0f};
     drawFactionCrest(ui, crest, 19.0f, style, selected);
 
-    float y = crest.y + 26.0f;
+    // Reserve the same two-line name band on every tile, including Mirewatch.
+    const auto titleLines = wrapText(ui.displayFont, name, 17, rect.size.x - 28.0f);
+    float y = crest.y + (titleLines.size() == 1 ? 36.0f : 26.0f);
     const float textWidth = rect.size.x - 28.0f;
     const float textX = rect.position.x + 14.0f;
 
     // Faction name in the display face, centred, wrapped to the tile.
-    for (const std::string& line : wrapText(ui.displayFont, name, 17, textWidth))
+    for (const std::string& line : titleLines)
     {
         sf::Text text(ui.displayFont, line, 17);
         centerText(text, {rect.position.x + rect.size.x * 0.5f, y + 8.0f});
@@ -2133,11 +2152,11 @@ void drawFactionTile(
         y += 20.0f;
     }
 
-    y += 4.0f;
-    sf::Text count(ui.font, std::to_string(cardCount) + " CARDS", 10);
-    count.setLetterSpacing(1.5f);
+    y = crest.y + 70.0f;
+    sf::Text count(ui.font, std::to_string(cardCount) + " CARDS", 11);
+    count.setLetterSpacing(1.1f);
     centerText(count, {rect.position.x + rect.size.x * 0.5f, y + 5.0f});
-    count.setFillColor(withAlpha(accent, 240));
+    count.setFillColor(mix(accent, palette::Ink, selected ? 0.5f : 0.35f));
     drawCrispText(ui.window, count);
 
     y += 16.0f;
@@ -2149,7 +2168,7 @@ void drawFactionTile(
     {
         sf::Text text(ui.font, line, 11);
         centerText(text, {rect.position.x + rect.size.x * 0.5f, y + 6.0f});
-        text.setFillColor(selected ? palette::Muted : palette::MutedDim);
+        text.setFillColor(selected ? palette::Ink : palette::Muted);
         drawCrispText(ui.window, text);
         y += 15.0f;
     }

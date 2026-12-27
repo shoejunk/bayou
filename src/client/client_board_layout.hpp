@@ -11,24 +11,25 @@ namespace bayou::client
 
 // In-game board layout.
 constexpr float BoardOriginX = 24.0f;
-// The board gives up a little height at both ends so the readout band above and
-// the command bar below have room to be laid out instead of crammed against the
-// screen edges.
-constexpr float BoardOriginY = 66.0f;
+// Leave headroom between the compact HUD and the bases on the far rank.
+// The same projected edges drive drawing, story markers and pointer hits.
+constexpr float BoardArtTop = 68.0f;
+constexpr float BoardOriginY = 96.0f;
 constexpr float CellSize = 94.0f;
 constexpr float BoardBottomWidth = CellSize * static_cast<float>(game_data::BoardSize);
 // Keep the far edge broad enough that the back rank does not collapse into a
 // thin strip at 800x600, while retaining enough taper for the board to read as
 // a physical play surface instead of a flat grid.
 constexpr float BoardTopWidth = 548.0f;
-constexpr float BoardHeight = 388.0f;
+constexpr float BoardHeight = 454.0f - BoardOriginY;
 constexpr float BoardCenterX = BoardOriginX + BoardBottomWidth * 0.5f;
-constexpr float BoardPerspectiveExponent = 1.16f;
+constexpr float BoardPerspectiveExponent = 1.10f;
 constexpr float BoardThickness = 20.0f;
 // Keep the far rank readable at the smallest supported capture while limiting
 // the near-rank swell that makes the board feel crowded around the HUD.
 constexpr float PieceFarScale = 0.84f;
 constexpr float PieceNearScale = 1.14f;
+constexpr float PieceBaseArtworkCanvasWidth = 76.0f;
 constexpr float PieceBaseWidth = 96.0f;
 constexpr float PieceBaseHeight = 100.0f;
 // Close the artwork's transparent foot gap so the piece reads as physically

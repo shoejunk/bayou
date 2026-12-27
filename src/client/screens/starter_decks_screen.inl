@@ -93,13 +93,30 @@
         starterDeckBackButton.setLabel(starterDeckPickRequired ? "Log Out" : "Back");
         starterDeckBackButton.draw(window);
 
+        if (pendingStarterDeckOffers)
+        {
+            drawCollectionLoading();
+            return;
+        }
+        if (starterDeckOffers.empty())
+        {
+            drawPanel(window, {200.0f, StarterDeckPanelY}, {400.0f, StarterDeckPanelHeight});
+            drawEmptyState(
+                collectionUi,
+                {{216.0f, StarterDeckPanelY + 40.0f}, {368.0f, StarterDeckPanelHeight - 80.0f}},
+                "No Courts Offered",
+                "The card server has no starter decks configured yet.");
+            drawMenuNotice();
+            return;
+        }
+        const bool allOwned = std::all_of(starterDeckOffers.begin(), starterDeckOffers.end(),
+            [](const auto& offer) { return offer.owned; });
         drawText(
             window,
             font,
-            starterDeckPickRequired
-                ? "Pick one court to keep for free. The others can be bought later."
-                : "Each court you do not already own costs " +
-                    std::to_string(starter_decks::StarterDeckPrice) + " coins, once.",
+            allOwned ? "You own every available starter deck."
+                : starterDeckPickRequired ? "Pick one court for free. You can buy the others later."
+                : "Each additional starter deck costs " + std::to_string(starter_decks::StarterDeckPrice) + " coins.",
             14,
             {32.0f, 92.0f},
             palette::Muted,
@@ -145,22 +162,12 @@
                 offer.price == 0 || playerCoins >= offer.price);
         }
 
-        if (starterDeckOffers.empty() && !starterDecksBusy())
-        {
-            drawPanel(window, {200.0f, StarterDeckPanelY}, {400.0f, StarterDeckPanelHeight});
-            drawEmptyState(
-                collectionUi,
-                {{216.0f, StarterDeckPanelY + 40.0f}, {368.0f, StarterDeckPanelHeight - 80.0f}},
-                "No Courts Offered",
-                "The card server has no starter decks configured yet.");
-        }
-
         if (starterDeckActionEnabled())
         {
             claimStarterDeckButton.setLabel(starterDeckActionLabel());
             claimStarterDeckButton.draw(window);
         }
-        else if (!starterDeckOffers.empty())
+        else
         {
             drawDisabledButton(
                 collectionUi,
@@ -168,6 +175,5 @@
                 claimStarterDeckButton.shape.getSize(),
                 starterDeckActionLabel());
         }
-        setMessageY(messageText, 562.0f);
-        drawCrispText(window, messageText);
+        drawMenuNotice();
     };

@@ -17,7 +17,6 @@ constexpr std::size_t EllipsePoints = 44;
 // Alpha-bound centers and socket centers were measured from the 512px team
 // variants. Using visible-art origins keeps both normal and 4x4 bases centered
 // on their projected footprints even though their canvases have equal sizes.
-constexpr float PieceBaseArtworkCanvasWidth = 76.0f;
 constexpr sf::Vector2f PieceBaseArtworkCenter{256.25f, 256.75f};
 constexpr sf::Vector2f PieceBaseLargeArtworkCenter{257.0f, 255.25f};
 constexpr sf::Vector2f PieceBaseSocket{256.0f, 366.5f};
@@ -605,9 +604,14 @@ sf::FloatRect pieceTargetRect(
     // in proportion to the number of occupied board squares.
     const float footprintScale = std::sqrt(
         static_cast<float>(std::max(1, footprintWidth) * std::max(1, footprintHeight)));
-    const float width = PieceBaseWidth * scale * footprintScale;
-    const float height = (walkSheet ? PieceWalkBaseHeight : PieceBaseHeight) * scale * footprintScale;
-    return {{anchor.x - width * 0.5f, anchor.y + PieceStandOffset * scale - height}, {width, height}};
+    // A large footprint can otherwise put the entire head above the window.
+    // Scale around the feet so the token stays planted on the projected base.
+    const float feet = anchor.y + PieceStandOffset * scale;
+    const float frameHeight = walkSheet ? PieceWalkBaseHeight : PieceBaseHeight;
+    // Keep a visible preview when dragging off the board above the far edge.
+    const float fit = std::min(scale * footprintScale, std::max(44.0f, feet - BoardArtTop) / frameHeight);
+    const sf::Vector2f size{PieceBaseWidth * fit, frameHeight * fit};
+    return {{anchor.x - size.x * 0.5f, feet - size.y}, size};
 }
 
 } // namespace bayou::client

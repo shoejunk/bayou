@@ -44,6 +44,45 @@
         click(685.0f, 432.0f);
         if (!check(joinSetupActive && !joinedEvent() && selectedEventDeckId.has_value(),
                    "Join must start guided placement with a selected deck before committing membership.")) return false;
+        for (const auto& region : conquest_map::DarkRealmsRegions)
+        {
+            const auto center = mapPoint(region.centerX, region.centerY);
+            const auto marker = center + MapPinOffset;
+            const float edge = PlacementRingRadius + 1.0f;
+            for (const auto point : {center, marker, marker + sf::Vector2f{0, -edge},
+                                     marker + sf::Vector2f{0, edge}, marker + sf::Vector2f{-edge, 0},
+                                     marker + sf::Vector2f{edge, 0}})
+            {
+                const auto pixel = window.mapCoordsToPixel(point);
+                if (!check(regionAt(window.mapPixelToCoords(pixel)) == region.id,
+                           "Each map number and deployment ring must target its own region.")) return false;
+            }
+            for (const int id : region.neighbours)
+            {
+                const auto* neighbor = conquest_map::region(id);
+                if (!neighbor) continue;
+                const auto end = mapPoint(neighbor->centerX, neighbor->centerY) + MapPinOffset;
+                const auto path = mapRoute(marker, end);
+                for (const auto& label : conquest_map::DarkRealmsRegions)
+                {
+                    // The map artwork prints a number above a small-caps name.
+                    const auto p = mapPoint(label.centerX, label.centerY);
+                    const sf::FloatRect number{p - sf::Vector2f{8, 6}, {16, 12}};
+                    const sf::FloatRect name{p + sf::Vector2f{-28, 5}, {56, 10}};
+                    for (std::size_t i = 2; i < path.getVertexCount(); ++i)
+                    {
+                        const auto a = path[i - 2].position;
+                        const auto b = path[i].position;
+                        for (int step = 0; step <= 8; ++step)
+                        {
+                            const auto point = a + (b - a) * (static_cast<float>(step) / 8.0f);
+                            if (!check(!number.contains(point) && !name.contains(point),
+                                       "An army route covered a printed map label.")) return false;
+                        }
+                    }
+                }
+            }
+        }
         click(685.0f, 432.0f);
         if (!check(!joinConfirmationVisible && !joinedEvent() && offline(),
                    "An empty deployment must not open confirmation, join, or contact a service.")) return false;

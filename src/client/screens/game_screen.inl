@@ -86,9 +86,7 @@
             ? BoardBrassBright
             : (affordable ? BoardBrass : sf::Color(92, 76, 58));
         const sf::Color artTint = affordable ? sf::Color::White : sf::Color(122, 118, 116);
-        const sf::Color inkColor = affordable
-            ? BoardParchment
-            : withAlpha(BoardParchmentMuted, 190);
+        const sf::Color inkColor = affordable ? BoardParchment : BoardParchmentMuted;
 
         if (selected)
         {
@@ -118,7 +116,7 @@
 
         // Art window fills the upper half, framed and seated in a recess.
         const sf::Vector2f artPosition{position.x + 5.0f, position.y + 5.0f};
-        const sf::Vector2f artSize{width - 10.0f, height * 0.47f};
+        const sf::Vector2f artSize{width - 10.0f, height * 0.51f};
         drawCutPlate(artPosition, artSize, 4.0f, sf::Color(6, 10, 11), sf::Color(52, 40, 26), 1.0f);
         if (sf::Texture* art = cardArtTexture(card.imagePath))
         {
@@ -129,7 +127,7 @@
         // Gradient scrim along the art's lower edge, so the name band never sits
         // on a bright patch of illustration.
         sf::VertexArray scrim(sf::PrimitiveType::TriangleFan, 4);
-        const float scrimTop = artPosition.y + artSize.y * 0.55f;
+        const float scrimTop = artPosition.y + artSize.y * 0.25f;
         const float scrimBottom = artPosition.y + artSize.y - 1.0f;
         scrim[0] = {{artPosition.x + 1.0f, scrimTop}, sf::Color(6, 10, 11, 0)};
         scrim[1] = {{artPosition.x + artSize.x - 1.0f, scrimTop}, sf::Color(6, 10, 11, 0)};
@@ -141,29 +139,30 @@
         // elided, so a card is identifiable without hovering it.
         readableWidth = std::clamp(readableWidth, 38.0f, width);
         const unsigned int nameSize = std::max(
-            minimumNameSize, readableWidth < width ? 8U : 9U);
-        const float nameWidth = readableWidth - 10.0f;
+            minimumNameSize, readableWidth < width ? 9U : 10U);
+        const float nameWidth = readableWidth - 16.0f;
         const std::vector<std::string> nameLines =
             wrapText(font, card.title, nameSize, nameWidth);
         const std::size_t shownLines = std::min<std::size_t>(2, nameLines.size());
+        // Reserve both outlines and a gap between lines, including when
+        // descenders round out to an extra pixel at 720p.
+        const float lineHeight = static_cast<float>(nameSize) + 5.0f;
+        const float lastLineCenter = scrimBottom - 1.0f - lineHeight * 0.5f;
         for (std::size_t line = 0; line < shownLines; ++line)
         {
-            const bool lastShown = line + 1 == shownLines;
-            const bool truncated = lastShown && nameLines.size() > shownLines;
-            sf::Text nameText(
-                font,
-                truncated ? elideToWidth(font, nameLines[line] + "...", nameSize, nameWidth)
-                          : nameLines[line],
-                nameSize);
+            const bool truncated = line + 1 == shownLines && nameLines.size() > shownLines;
+            const std::string value = nameLines[line] + (truncated ? "..." : "");
+            // A single word can extend past the wrap width. Fit small overruns
+            // inside the art before shortening the name of a selectable card.
+            sf::Text nameText(font, elideToWidth(font, value, nameSize, nameWidth * 1.18f), nameSize);
             nameText.setFillColor(inkColor);
-            nameText.setOutlineThickness(1.0f);
-            nameText.setOutlineColor(sf::Color(0, 0, 0, 210));
-            centerText(
-                nameText,
+            nameText.setOutlineThickness(0.9f);
+            nameText.setOutlineColor(sf::Color(0, 0, 0, 225));
+            const float nameInk = nameText.getLocalBounds().size.x;
+            if (nameInk > nameWidth) nameText.setScale({nameWidth / nameInk, 1.0f});
+            centerText(nameText,
                 {position.x + readableWidth * 0.5f,
-                  scrimBottom - 6.0f -
-                      static_cast<float>(shownLines - 1 - line) *
-                          std::max(10.0f, static_cast<float>(nameSize) + 1.0f)});
+                 lastLineCenter - lineHeight * static_cast<float>(shownLines - 1 - line)});
             drawCrispText(window, nameText);
         }
 
@@ -171,7 +170,7 @@
             window, {position.x + 7.0f, artPosition.y + artSize.y + 4.0f}, width - 14.0f);
 
         // Stat pip: card health for bodies, an effect line for spells.
-        const float statY = artPosition.y + artSize.y + 11.0f;
+        const float statY = artPosition.y + artSize.y + 9.0f;
         const auto drawStatPip = [&](sf::Vector2f pipPosition,
                                      float pipWidth,
                                      const std::string& glyph,
@@ -184,15 +183,26 @@
                 sf::Color(8, 13, 14, 232),
                 withAlpha(accent, affordable ? 200 : 130),
                 1.0f);
-            sf::Text glyphText(font, glyph, 8);
-            glyphText.setFillColor(withAlpha(accent, affordable ? 230 : 150));
-            glyphText.setPosition({pipPosition.x + 4.0f, pipPosition.y + 3.0f});
-            drawCrispText(window, glyphText);
+            if (!glyph.empty())
+            {
+                sf::Text glyphText(font, glyph, 10);
+                glyphText.setFillColor(withAlpha(accent, affordable ? 244 : 205));
+                centerText(glyphText, {pipPosition.x + 13.0f, pipPosition.y + 8.5f});
+                drawCrispText(window, glyphText);
+            }
             sf::Text valueText(font, value, 12);
+            const float maxWidth = glyph.empty() ? pipWidth - 8.0f : pipWidth - 28.0f;
+            while (valueText.getCharacterSize() > 9 && valueText.getLocalBounds().size.x > maxWidth)
+            {
+                valueText.setCharacterSize(valueText.getCharacterSize() - 1);
+            }
+            if (valueText.getLocalBounds().size.x > maxWidth)
+            {
+                valueText.setScale({maxWidth / valueText.getLocalBounds().size.x, 1.0f});
+            }
             valueText.setFillColor(inkColor);
-            centerText(
-                valueText,
-                {pipPosition.x + pipWidth * 0.66f, pipPosition.y + 8.5f});
+            centerText(valueText, {pipPosition.x + pipWidth * (glyph.empty() ? 0.5f : 0.66f),
+                                   pipPosition.y + 8.5f});
             drawCrispText(window, valueText);
         };
 
@@ -230,18 +240,20 @@
         }
 
         // Type footer.
-        sf::Text typeText(
-            font,
-            elideToWidth(font, card.type == "Hero" ? std::string("HERO") : card.type, 8, width - 14.0f),
-            8);
-        typeText.setLetterSpacing(1.2f);
-        typeText.setFillColor(withAlpha(BoardParchmentMuted, affordable ? 200 : 140));
+        const std::string type = card.type == "Hero" ? "HERO" : card.type;
+        sf::Text typeText(font, type, 10);
+        if (typeText.getLocalBounds().size.x > width - 12.0f)
+        {
+            typeText.setCharacterSize(9);
+            typeText.setString(elideToWidth(font, type, 9, width - 12.0f));
+        }
+        typeText.setFillColor(withAlpha(BoardParchmentMuted, affordable ? 250 : 215));
         centerText(typeText, {position.x + width * 0.5f, position.y + height - 8.0f});
         drawCrispText(window, typeText);
 
-        // Cost gem, overhanging the top-left corner the way a mana crystal does.
+        // Inset the gem so it clears adjacent cards and the keyboard focus ring.
         const int displayedCost = card.type == "Hero" ? card.heroCost : card.cost;
-        const sf::Vector2f gemCenter{position.x + 2.0f, position.y + 2.0f};
+        const sf::Vector2f gemCenter{position.x + 10.0f, position.y + 9.0f};
         sf::CircleShape gemShadow(12.0f, 20);
         gemShadow.setOrigin({12.0f, 12.0f});
         gemShadow.setPosition({gemCenter.x + 1.0f, gemCenter.y + 1.5f});
@@ -255,9 +267,12 @@
         gem.setOutlineColor(affordable ? BoardBrassBright : sf::Color(104, 84, 62));
         window.draw(gem);
         sf::Text costText(font, std::to_string(displayedCost), 13);
-        costText.setFillColor(affordable ? BoardParchment : withAlpha(BoardParchmentMuted, 200));
+        costText.setFillColor(inkColor);
         costText.setOutlineThickness(1.0f);
-        costText.setOutlineColor(sf::Color(0, 0, 0, 190));
+        if (costText.getLocalBounds().size.x > 18.0f)
+        {
+            costText.setScale({18.0f / costText.getLocalBounds().size.x, 1.0f});
+        }
         centerText(costText, gemCenter);
         drawCrispText(window, costText);
 
@@ -266,7 +281,7 @@
             // Unplayable cards take a cool scrim, so affordability reads without
             // having to compare the gem against the resources figure.
             drawCutPlate(
-                position, {width, height}, 7.0f, sf::Color(8, 14, 20, 104),
+                position, {width, height}, 7.0f, sf::Color(8, 14, 20, 40),
                 sf::Color::Transparent, 0.0f);
         }
     };
@@ -923,12 +938,9 @@
         return descriptions;
     };
 
-    auto popupActionContentHeight = [&](const DetailRows& descriptions) {
-        return detailRowsScrollContentHeight(descriptions, PiecePopupTextWidth);
-    };
-
     auto popupMaxScroll = [&](const DetailRows& descriptions) {
-        return std::max(0.0f, popupActionContentHeight(descriptions) - PiecePopupScrollHeight);
+        return std::max(0.0f, layoutDetailRows(descriptions, PiecePopupTextWidth).height -
+                               PiecePopupScrollHeight);
     };
 
     // A caption under one of the bottom-bar slots.
@@ -956,7 +968,7 @@
             const bool top = i == 0;
             drawCutPlate(
                 {GameDeckPileX - offset, GamePileY - offset - lift},
-                {GamePileWidth, GamePileHeight - 14.0f},
+                {GamePileWidth, GamePileFaceHeight},
                 6.0f,
                 remaining > 0 ? sf::Color(18, 25, 30, 246) : sf::Color(18, 20, 21, 210),
                 remaining > 0 ? (top ? accent : BoardBrassDim) : sf::Color(72, 62, 50),
@@ -984,7 +996,7 @@
         centerText(cost, {centerX, faceY + 57.0f});
         drawCrispText(window, cost);
 
-        sf::Text resourceLabel(font, "RESOURCES", 9);
+        sf::Text resourceLabel(font, "RESOURCES", 10);
         resourceLabel.setLetterSpacing(1.05f);
         resourceLabel.setFillColor(withAlpha(BoardParchmentMuted, available ? 220 : 145));
         centerText(resourceLabel, {centerX, faceY + 76.0f});
@@ -1072,13 +1084,12 @@
             }
         }
 
-        const DetailRows actionDescriptions =
-            piece ? piecePopupActionDescriptions(*piece) : cardPopupActionDescriptions(*card);
-
         if (!piece && !card)
         {
             return;
         }
+        const DetailRows actionDescriptions =
+            piece ? piecePopupActionDescriptions(*piece) : cardPopupActionDescriptions(*card);
 
         sf::RectangleShape overlay({ui_canvas::Width, ui_canvas::Height});
         overlay.setPosition({ui_canvas::Left, 0.0f});
@@ -1088,8 +1099,7 @@
         // The panel is sized to its detail list instead of using a fixed height,
         // which used to leave a large empty well under short entries. Clamping to
         // the constant keeps the scroll maths in the event handler in agreement.
-        const float popupContentHeight =
-            detailRowsHeight(actionDescriptions, PiecePopupTextWidth) + PiecePopupScrollTextYInset * 2.0f;
+        const float popupContentHeight = layoutDetailRows(actionDescriptions, PiecePopupTextWidth).height;
         const float popupScrollHeight =
             std::clamp(popupContentHeight, 74.0f, PiecePopupScrollHeight);
         const float popupHeight =
@@ -1098,7 +1108,8 @@
         closePiecePopupButton.setPosition({PiecePopupX + 358.0f, popupButtonY});
         discardCardButton.setPosition({PiecePopupX + 22.0f, popupButtonY});
 
-        drawPanel(window, {PiecePopupX, PiecePopupY}, {PiecePopupWidth, popupHeight});
+        piecePopupBounds.size.y = popupHeight;
+        drawPanel(window, piecePopupBounds.position, piecePopupBounds.size);
 
         // ---- Header: portrait, name, owner, stat chips, trait tags ------------
         const int inspectedOwner = piece ? piece->owner : gameSnapshot.yourPlayer;
@@ -1189,12 +1200,19 @@
                 sf::Color(8, 13, 14, 232),
                 withAlpha(accent, 190),
                 1.2f);
-            sf::Text captionText(font, caption, 8);
-            captionText.setLetterSpacing(1.2f);
-            captionText.setFillColor(withAlpha(BoardParchmentMuted, 216));
+            sf::Text captionText(font, caption, 11);
+            captionText.setLetterSpacing(1.1f);
+            while (captionText.getCharacterSize() > 9 &&
+                   captionText.getLocalBounds().size.x > chipWidth - 12.0f)
+                captionText.setCharacterSize(captionText.getCharacterSize() - 1);
+            captionText.setFillColor(BoardParchmentMuted);
             centerText(captionText, {chipPosition.x + chipWidth * 0.5f, chipPosition.y + 10.0f});
             drawCrispText(window, captionText);
             sf::Text valueText(font, value, 17);
+            while (valueText.getCharacterSize() > 12 &&
+                   valueText.getLocalBounds().size.x > chipWidth - 12.0f)
+                valueText.setCharacterSize(valueText.getCharacterSize() - 1);
+            valueText.setString(elideToWidth(font, value, valueText.getCharacterSize(), chipWidth - 12.0f));
             valueText.setFillColor(accent);
             centerText(valueText, {chipPosition.x + chipWidth * 0.5f, chipPosition.y + 28.0f});
             drawCrispText(window, valueText);
@@ -1291,7 +1309,7 @@
             float tagX = headerX;
             float tagY = PiecePopupY + 118.0f;
             const auto drawTag = [&](const std::string& label, sf::Color accent) {
-                sf::Text tagText(font, label, 10);
+                sf::Text tagText(font, elideToWidth(font, label, 10, headerWidth - 16.0f), 10);
                 const float tagWidth = tagText.getLocalBounds().size.x + 16.0f;
                 if (tagX + tagWidth > headerX + headerWidth)
                 {
@@ -1324,7 +1342,7 @@
             }
         }
 
-        const float maxScroll = popupMaxScroll(actionDescriptions);
+        const float maxScroll = std::max(0.0f, popupContentHeight - popupScrollHeight);
         inspectedPieceScroll = std::clamp(inspectedPieceScroll, 0.0f, maxScroll);
 
         sf::Text detailHeading(font, piece ? "DETAILS" : "ACTIONS", 13);
@@ -1335,7 +1353,7 @@
         float detailSeparatorRight = PiecePopupTextX + PiecePopupTextWidth;
         if (maxScroll > 0.0f)
         {
-            sf::Text scrollHint(font, "SCROLL: WHEEL OR UP / DOWN", 9);
+            sf::Text scrollHint(font, "SCROLL: WHEEL OR UP / DOWN", 11);
             scrollHint.setFillColor(withAlpha(sf::Color(143, 220, 205), 230));
             const float hintLeft = PiecePopupTextX + PiecePopupTextWidth -
                 scrollHint.getLocalBounds().size.x;
@@ -1398,12 +1416,14 @@
         {
             detailPointer = pointer + sf::Vector2f(0.0f, inspectedPieceScroll);
         }
-        detailTooltip = drawDetailRows(
-            actionDescriptions,
-            PiecePopupScrollY + PiecePopupScrollTextYInset,
-            PiecePopupTextX,
-            PiecePopupTextWidth,
-            detailPointer);
+        detailTooltip = layoutDetailRows(actionDescriptions, PiecePopupTextWidth,
+            DetailViewport{{PiecePopupTextX, PiecePopupScrollY}, detailPointer}).hoveredTooltip;
+        if (captureRequest && captureValidationScreen == "game-popup-modifiers" &&
+            (!detailTooltip || detailTooltip->title != "Push"))
+            failCaptureValidation("The right-hand modifier did not expose its tooltip.");
+        if (captureRequest && captureValidationScreen == "game-popup-infest-tooltip" &&
+            (!detailTooltip || detailTooltip->title != "Infest"))
+            failCaptureValidation("The scrolled modifier did not expose its tooltip.");
 
         window.setView(previousView);
 
@@ -1433,10 +1453,9 @@
         closePiecePopupButton.draw(window);
         if (storyMode && piece)
         {
-            drawWrappedText(window, font,
-                "Close this card, then drag the unit to a lit square or target to act.",
-                12, {PiecePopupX + 22.0f, popupButtonY + 3.0f},
-                BoardParchmentMuted, 312.0f, 0.0f);
+            drawText(window, font, "Close, then drag a unit to a lit square or target.",
+                     13, {PiecePopupX + 22.0f, popupButtonY + 11.0f},
+                     BoardParchmentMuted, 312.0f);
         }
         drawDetailTooltip(detailTooltip);
     };
@@ -1454,10 +1473,11 @@
         overlay.setFillColor(sf::Color(5, 8, 9, 196));
         window.draw(overlay);
 
+        const CardChoiceLayout layout(choices.size());
         drawBeveledPlate(
             window,
-            {24.0f, 54.0f},
-            {752.0f, 524.0f},
+            layout.panel.position,
+            layout.panel.size,
             sf::Color(14, 24, 24, 250),
             BoardBrassBright,
             true,
@@ -1468,7 +1488,7 @@
         sf::Text title(font, swapping ? "SWAP" : raisingUndead ? "RAISE UNDEAD" : "FORESIGHT", 23);
         title.setLetterSpacing(1.8f);
         title.setFillColor(BoardBrassBright);
-        centerText(title, {400.0f, 82.0f});
+        centerText(title, {BoardCenterX, layout.panel.position.y + 28.0f});
         drawCrispText(window, title);
         // A scripted Story choice may require one exact revealed card. Derive
         // that requirement from the active step and only advertise it when the
@@ -1501,39 +1521,40 @@
         const bool showingStoryCorrection = !swapping && !raisingUndead && storyMode &&
             storyStage == StoryStage::Objective && !storyCorrection.empty();
         const std::string guidance = swapping
-            ? "Choose a card from your hand to discard to the bottom of your deck. Then draw up to 2 cards, limited by hand space."
+            ? "Discard a card from your hand to the bottom of your deck.\nThen draw up to 2 cards, limited by hand space."
             : raisingUndead
-            ? "Choose an Undead Unit from the graveyard. It enters your hand for free with 1 Health; when destroyed again, it is exiled."
+            ? "Return an Undead Unit to your hand for free with 1 Health. Its next death exiles it."
             : showingStoryCorrection
             ? "TRY AGAIN: " + storyCorrection
             : !requiredStoryCard.empty()
                 ? "STORY STEP: " + requiredStoryCard +
-                    " is required. Keep the card marked REQUIRED; the other returns to the bottom."
-                : "Your 50-Resource draw triggered Foresight. Choose one; the rest go to the bottom.";
+                    " is required.\nKeep the card marked REQUIRED. The other goes to the bottom."
+                : "Your 50-Resource draw triggered Foresight.\nChoose one card. The rest go to the bottom of your deck.";
+        const float guidanceWidth = layout.panel.size.x - 56.0f;
+        unsigned int guidanceSize = 14;
+        auto lines = wrapText(font, guidance, guidanceSize, guidanceWidth);
+        while (lines.size() > 3 && guidanceSize > 11)
+        {
+            lines = wrapText(font, guidance, --guidanceSize, guidanceWidth);
+        }
         if (showingStoryCorrection)
         {
-            drawBeveledPlate(
-                window,
-                {78.0f, 103.0f},
-                {644.0f, 45.0f},
-                sf::Color(54, 24, 22, 252),
-                sf::Color(233, 128, 106),
-                true,
-                8.0f);
+            drawBeveledPlate(window,
+                layout.panel.position + sf::Vector2f{16.0f, 45.0f},
+                {layout.panel.size.x - 32.0f, 50.0f},
+                sf::Color(54, 24, 22, 252), sf::Color(233, 128, 106), true, 8.0f);
         }
-        drawWrappedText(
-            window,
-            font,
-            guidance,
-            requiredStoryCard.empty() && !showingStoryCorrection ? 13 : 14,
-            {92.0f, showingStoryCorrection ? 112.0f : 106.0f},
-            showingStoryCorrection ? sf::Color(255, 224, 210) : BoardParchment,
-            616.0f,
-            1.0f);
+        const float lineHeight = static_cast<float>(guidanceSize) + 2.0f;
+        float lineY = layout.panel.position.y + 70.0f -
+            (static_cast<float>(lines.size()) - 1.0f) * lineHeight * 0.5f;
+        for (const auto& line : lines)
+        {
+            drawCenteredText(window, font, line, guidanceSize, {BoardCenterX, lineY},
+                             showingStoryCorrection ? sf::Color(255, 224, 210) : BoardParchment);
+            lineY += lineHeight;
+        }
 
-        const std::size_t totalRows =
-            (choices.size() + ForesightChoiceColumns - 1) /
-            ForesightChoiceColumns;
+        const std::size_t totalRows = layout.totalRows;
         clampListOffset(foresightChoiceRowOffset, totalRows, ForesightVisibleRows);
         const std::size_t visibleRows = std::min(
             ForesightVisibleRows, totalRows - foresightChoiceRowOffset);
@@ -1543,16 +1564,12 @@
             const std::size_t rowStart = row * ForesightChoiceColumns;
             const std::size_t rowCards = std::min(
                 ForesightChoiceColumns, choices.size() - rowStart);
-            const float rowWidth = static_cast<float>(rowCards) * HandCardWidth +
-                static_cast<float>(rowCards - 1) * ForesightChoiceGap;
-            const float startX = 400.0f - rowWidth * 0.5f;
-            const float y = ForesightChoiceY + static_cast<float>(visibleRow) *
-                ForesightChoiceRowPitch;
             for (std::size_t column = 0; column < rowCards; ++column)
             {
                 const std::size_t index = rowStart + column;
-                const float x = startX + static_cast<float>(column) *
-                    (HandCardWidth + ForesightChoiceGap);
+                const sf::Vector2f position = layout.position(visibleRow, rowCards, column);
+                const float x = position.x;
+                const float y = position.y;
                 const bool requiredChoice = !requiredStoryCard.empty() &&
                     choices[index].title == requiredStoryCard;
                 drawGameCardFace(
@@ -1587,12 +1604,52 @@
         }
         if (totalRows > ForesightVisibleRows)
         {
-            sf::Text scrollHint(font, "SCROLL FOR MORE", 9);
+            sf::Text scrollHint(font, "SCROLL   |   ROWS " + std::to_string(foresightChoiceRowOffset + 1) +
+                "-" + std::to_string(foresightChoiceRowOffset + visibleRows) + " OF " + std::to_string(totalRows), 12);
             scrollHint.setLetterSpacing(1.0f);
             scrollHint.setFillColor(BoardParchmentMuted);
-            centerText(scrollHint, {400.0f, 558.0f});
+            centerText(scrollHint, {BoardCenterX, layout.panel.position.y + layout.panel.size.y - 15.0f});
             drawCrispText(window, scrollHint);
         }
+    };
+
+    // Measure the visible art once per sheet. Ignore transparent padding when
+    // centering markers and include every idle/walk frame in Story hover bounds.
+    std::unordered_map<std::string, sf::IntRect> visibleFrameCache;
+    const auto visibleFrameBounds = [&](const std::string& path, const sf::Texture& texture,
+                                        unsigned int frameCount) {
+        const std::string key = path + ":" + std::to_string(frameCount);
+        if (const auto it = visibleFrameCache.find(key); it != visibleFrameCache.end())
+            return it->second;
+        const auto size = texture.getSize();
+        const unsigned int frameWidth = size.x / frameCount;
+        const sf::Image pixels = texture.copyToImage();
+        const auto* rgba = pixels.getPixelsPtr();
+        unsigned int left = frameWidth, top = size.y, right = 0, bottom = 0;
+        for (unsigned int y = 0; y < size.y; y += 2)
+            for (unsigned int x = 0; x < frameWidth * frameCount; x += 2)
+                if (rgba[(static_cast<std::size_t>(y) * size.x + x) * 4 + 3] > 32)
+                {
+                    const unsigned int frameX = x % frameWidth;
+                    left = std::min(left, frameX); right = std::max(right, frameX);
+                    top = std::min(top, y); bottom = std::max(bottom, y);
+                }
+        sf::IntRect visible{{0, 0}, {static_cast<int>(frameWidth), static_cast<int>(size.y)}};
+        if (left <= right && top <= bottom)
+            visible = {{static_cast<int>(left), static_cast<int>(top)},
+                {static_cast<int>(std::min(right + 2, frameWidth) - left),
+                 static_cast<int>(std::min(bottom + 2, size.y) - top)}};
+        return visibleFrameCache.emplace(key, visible).first->second;
+    };
+
+    struct HealthBadge
+    {
+        sf::Vector2f center;
+        float scale;
+        int health;
+        int owner;
+        bool dimmed;
+        bool hero;
     };
 
     #include "story_board_dialogue.inl"
@@ -1600,19 +1657,17 @@
     auto drawGame = [&](const game_data::Snapshot* sceneSnapshot = nullptr, bool showPreviewHealth = false) {
         const auto& boardSnapshot = sceneSnapshot ? *sceneSnapshot : gameSnapshot;
         const bool drawStoryMode = !sceneSnapshot && storyMode;
+        const bool storyResultAction = !sceneSnapshot && storyResultVisible();
         const auto drawnBoardCellMetrics = [&](int row, int column) {
             return boardCellMetricsForViewer(row, column, boardSnapshot.yourPlayer);
         };
         storyVisibleDetailsPieceId.reset();
         if (!haveSnapshot && !sceneSnapshot)
         {
-            drawText(
-                window,
-                font,
-                sandboxMode ? "Loading sandbox..." : "Connecting to match...",
-                24,
-                {260.0f, 280.0f},
-                sf::Color(200, 208, 222));
+            drawBeveledPlate(window, {BoardCenterX - 174.0f, 267.0f}, {348.0f, 66.0f},
+                             withAlpha(BoardPlate, 235), BoardBrass, true, 10.0f);
+            drawCenteredText(window, font, sandboxMode ? "Loading sandbox..." : "Connecting to match...",
+                             24, {BoardCenterX, 300.0f}, BoardBrassBright);
             leaveGameButton.draw(window);
             return;
         }
@@ -2271,6 +2326,19 @@
             }
         }
 
+        // The cursor belongs to the floor. Drawing the outline after the
+        // figures put a gold stripe across the unit and its health badge.
+        if (drawStoryMode && storyKeyboardNavigationActive &&
+            storyGameKeyboardFocus == StoryGameKeyboardFocus::Board &&
+            storyStage == StoryStage::Objective &&
+            !resignConfirmPopupVisible && !inspectedPieceId && !inspectedHandIndex &&
+            storyPopupPanels.empty() && pendingCardChoices().empty())
+        {
+            const auto cell = drawnBoardCellMetrics(storyBoardKeyboardCursor.row, storyBoardKeyboardCursor.column);
+            drawQuad(insetQuad(cell.corners, 0.91f), sf::Color(28, 232, 204, 34),
+                     3.0f, sf::Color(255, 224, 118, 244));
+        }
+
         // ---- Board frame -----------------------------------------------------
         // Drawn over the outermost tiles so the brass reads as a rim capping the
         // slab. Bands overlap at the corners, which mitres them.
@@ -2368,6 +2436,42 @@
             }
         }
 
+        // Draw numbers above all the bases. During a lunge or a crossing move,
+        // an adjacent piece can briefly share the very same badge position.
+        std::vector<HealthBadge> healthBadges;
+        healthBadges.reserve(pieceDrawOrder.size() + pieceKilledAnimations.size());
+        const auto queueHealth = [&](sf::Vector2f center, float scale, const game_data::Piece& piece,
+                                     int health, bool dimmed) {
+            const auto available = [&](sf::Vector2f candidate) {
+                return candidate.y < GameBottomBarY - 14.0f &&
+                    std::none_of(healthBadges.begin(), healthBadges.end(), [&](const HealthBadge& other) {
+                        const float gap = std::clamp(9.0f * other.scale, 8.0f, 11.0f) +
+                            std::clamp(9.0f * scale, 8.0f, 11.0f) + 2.0f;
+                        return (candidate - other.center).lengthSquared() < gap * gap;
+                    });
+            };
+            if (!available(center))
+            {
+                const float inward = piece.owner == 1 ? 24.0f : -24.0f;
+                for (const sf::Vector2f offset : {sf::Vector2f{inward, 0.0f}, {0.0f, -26.0f},
+                                                  {-inward, 0.0f}, {inward, -26.0f}, {0.0f, 26.0f}})
+                {
+                    if (available(center + offset))
+                    {
+                        center += offset;
+                        break;
+                    }
+                }
+            }
+            healthBadges.push_back({center, scale, health, piece.owner, dimmed, piece.isHero});
+        };
+        const auto paintHealth = [&]() {
+            for (const HealthBadge& badge : healthBadges)
+            {
+                drawPieceHealthBadge(window, badge.center, badge.scale, badge.health, badge.owner,
+                                     badge.dimmed, font, badge.hero);
+            }
+        };
         const auto drawPieceLayer = [&](bool foregroundOnly) {
         for (const game_data::Piece* piecePtr : pieceDrawOrder)
         {
@@ -2739,15 +2843,7 @@
             }
             if (!foregroundOnly && (!sceneSnapshot || showPreviewHealth))
             {
-                drawPieceHealthBadge(
-                    window,
-                    healthBadgeCenter,
-                    pieceScale,
-                    piece.health,
-                    piece.owner,
-                    pieceUnavailable,
-                    font,
-                    piece.isHero);
+                queueHealth(healthBadgeCenter, pieceScale, piece, piece.health, pieceUnavailable);
             }
 
             if (!foregroundOnly && piece.originalOwner != 0)
@@ -2782,12 +2878,13 @@
         }
         };
         drawPieceLayer(false);
-        if (sceneSnapshot) return;
-        if (drawStoryMode && !storyPopupPanels.empty())
+        if (sceneSnapshot || (drawStoryMode && !storyPopupPanels.empty()))
         {
-            drawStorySpeechBubble(storyPopupPanels[storyPopupPage], boardSnapshot.pieces,
-                boardSnapshot.yourPlayer);
-            drawStoryDialogueFooter();
+            paintHealth();
+            if (sceneSnapshot) return;
+            const bool docked = drawStorySpeechBubble(storyPopupPanels[storyPopupPage],
+                boardSnapshot.pieces, boardSnapshot.yourPlayer, true, healthBadges);
+            drawStoryDialogueFooter(docked);
             return;
         }
 
@@ -2863,15 +2960,7 @@
                         anchor, cell.depthScale, false, killedPiece.width, killedPiece.height), tint);
                 }
             }
-            drawPieceHealthBadge(
-                window,
-                healthBadgeCenter,
-                cell.depthScale * (1.0f - progress * 0.2f),
-                0,
-                killedPiece.owner,
-                true,
-                font,
-                killedPiece.isHero);
+            queueHealth(healthBadgeCenter, cell.depthScale * (1.0f - progress * 0.2f), killedPiece, 0, true);
             ++animation;
         }
 
@@ -2925,87 +3014,229 @@
             ++ghost;
         }
 
-        for (auto effect = floatingNumberEffects.begin(); effect != floatingNumberEffects.end();)
+        // Several cards can enchant a square and the unit on it. Group their
+        // badges at the current location of the target, including after a move.
+        struct SquareEffects
         {
-            const float elapsed = animationTime - effect->startTime;
-            const float progress = std::clamp(elapsed / effect->duration, 0.0f, 1.0f);
-            if (progress >= 1.0f)
+            const game_data::Enchantment* firstHex = nullptr;
+            unsigned hexes = 0;
+            unsigned traces = 0;
+            unsigned traceSlot = 0;
+            bool husk = false;
+            bool blight = false;
+        };
+        std::array<SquareEffects, game_data::BoardSquares> effects{};
+        std::string hoveredHexes;
+        for (const auto& enchantment : boardSnapshot.enchantments)
+        {
+            const auto target = static_cast<game_data::EnchantmentTarget>(enchantment.target);
+            if (target == game_data::EnchantmentTarget::Player) continue;
+            int row = enchantment.targetRow, column = enchantment.targetColumn;
+            const bool onPiece = target == game_data::EnchantmentTarget::Piece;
+            if (onPiece)
             {
-                effect = floatingNumberEffects.erase(effect);
-                continue;
+                const auto* unit = pieceByIdInSnapshot(boardSnapshot, enchantment.targetPieceId);
+                if (!unit) continue;
+                row = unit->row;
+                column = unit->column;
             }
-
-            sf::Vector2f position = effect->boardPosition
-                ? boardFootprintAnchor(effect->row, effect->column, 1, 1, boardSnapshot.yourPlayer)
-                : effect->screenPosition;
-            position.y -= 28.0f * progress;
-            sf::Color color = effect->color;
-            color.a = static_cast<std::uint8_t>(std::clamp(255.0f * (1.0f - progress), 0.0f, 255.0f));
-            drawText(window, font, effect->text, 20, position, color, 120.0f);
-            ++effect;
+            if (!game_data::inBounds(row, column)) continue;
+            auto& cellEffects = effects[game_data::squareIndex(row, column)];
+            if (!cellEffects.firstHex) cellEffects.firstHex = &enchantment;
+            ++cellEffects.hexes;
+            if (!gameDragActive && pointInConvex(currentPointer, drawnBoardCellMetrics(row, column).corners))
+            {
+                if (!hoveredHexes.empty()) hoveredHexes += "  |  ";
+                hoveredHexes += onPiece ? "Unit: " : "Square: ";
+                hoveredHexes += enchantment.title + " +" + std::to_string(enchantment.power) +
+                    " " + enchantment.effect;
+            }
         }
+        for (const auto& marker : boardSnapshot.boardMarkers)
+            if (game_data::inBounds(marker.row, marker.column))
+                ++effects[game_data::squareIndex(marker.row, marker.column)].traces;
+        for (const auto& trap : boardSnapshot.traps)
+            if (trap.owner == me && game_data::inBounds(trap.row, trap.column))
+                effects[game_data::squareIndex(trap.row, trap.column)].blight = true;
+
+        // In a shared square the upper corners hold Hexes and Traces. Keep
+        // the lower corners clear for health, a Blight or a pending Husk.
+        std::vector<sf::FloatRect> occupiedLabels;
+        enum class MarkerCorner { TopLeft, TopRight, BottomRight, BottomLeft };
+        const auto cornerTag = [&](const BoardCellMetrics& cell, MarkerCorner at,
+                                   const std::string& name, sf::Color edge,
+                                   sf::Texture* icon = nullptr, const std::string& path = "") {
+            const bool right = at == MarkerCorner::TopRight || at == MarkerCorner::BottomRight;
+            const bool bottom = at == MarkerCorner::BottomLeft || at == MarkerCorner::BottomRight;
+            // The Trace corner keeps the seed placeholder when an image is missing.
+            const bool seed = at == MarkerCorner::TopRight && !icon;
+            const float height = std::clamp(cell.height - 23.0f, 13.0f, 18.0f);
+            const float half = (cell.corners[1].x - cell.corners[0].x) * 0.5f;
+            const float iconWidth = icon ? height : seed ? 9.0f : 0.0f;
+            const float maxWidth = half - 5.0f;
+            sf::Text tag(font, elideToWidth(font, name, 11, maxWidth - iconWidth + 3.0f), 11);
+            const float ink = tag.getLocalBounds().size.x;
+            const float width = name.empty() ? height :
+                std::clamp(iconWidth + ink + 8.0f, height, maxWidth);
+            const auto corner = cell.corners[static_cast<std::size_t>(at)];
+            const sf::Vector2f pos = corner + sf::Vector2f{
+                right ? -width - 3.0f : 3.0f, bottom ? -height - 2.5f : 2.5f};
+            occupiedLabels.push_back({pos, {width, height}});
+            drawCutPlate(pos, {width, height}, 3.0f, BoardPlate, edge, 1.0f);
+            if (icon)
+            {
+                const auto art = visibleFrameBounds(path, *icon, 1);
+                drawTextureRectContain(window, *icon, art,
+                    {pos + sf::Vector2f{1.0f, 1.0f}, {height - 2.0f, height - 2.0f}});
+            }
+            else if (seed)
+            {
+                sf::CircleShape dot(2.5f);
+                dot.setPosition(pos + sf::Vector2f{3.0f, height * 0.5f - 2.5f});
+                dot.setFillColor(sf::Color(255, 224, 119));
+                dot.setOutlineThickness(1.5f);
+                dot.setOutlineColor(sf::Color(39, 105, 80));
+                window.draw(dot);
+            }
+            if (name.empty()) return;
+            const float space = width - iconWidth - 3.0f;
+            tag.setFillColor(edge);
+            if (ink > space) tag.setScale({space / ink, 1.0f});
+            centerText(tag, pos + sf::Vector2f{(iconWidth + width) * 0.5f, height * 0.5f});
+            drawCrispText(window, tag);
+        };
+
+        // Keep each marker's label inside its own square, even at the far edge.
+        const auto markerLabel = [&](const BoardCellMetrics& cell, const std::string& label,
+                                     float offset, bool above, sf::Color color) {
+            const float width = cell.corners[1].x - cell.corners[0].x - 8.0f;
+            sf::Text text(font, elideToWidth(font, label, 11, width), 11);
+            text.setFillColor(color);
+            text.setOutlineColor(sf::Color(8, 14, 15, 234));
+            text.setOutlineThickness(1.0f);
+            const float room = std::max(0.0f, (width - text.getLocalBounds().size.x) * 0.5f);
+            centerText(text, {cell.center.x + std::clamp(offset, -room, room),
+                              cell.center.y + (above ? -1.0f : 1.0f) * (cell.height * 0.5f - 8.0f)});
+            drawCrispText(window, text);
+        };
 
         // Chrysalis is a passive: a visible marker, never a draggable unit or button.
         for (const game_data::PendingHusk& husk : boardSnapshot.husks)
         {
-            const sf::Vector2f anchor = boardFootprintAnchor(
+            if (!game_data::inBounds(husk.row, husk.column)) continue;
+            const BoardCellMetrics cell = drawnBoardCellMetrics(husk.row, husk.column);
+            auto& notes = effects[game_data::squareIndex(husk.row, husk.column)];
+            notes.husk = true;
+            if (notes.hexes || notes.traces || notes.blight)
+            {
+                cornerTag(cell, MarkerCorner::BottomRight, "Husk", sf::Color(229, 231, 177));
+                continue;
+            }
+            const sf::Vector2f center = boardFootprintCenter(
                 husk.row, husk.column, husk.card.width, husk.card.height, boardSnapshot.yourPlayer);
-            sf::CircleShape shell(14.0f);
+            const float radius = std::min(14.0f, (cell.height - 18.0f) * 0.5f);
+            sf::CircleShape shell(radius);
+            shell.setOrigin({radius, radius});
             shell.setScale({0.75f, 1.0f});
-            shell.setPosition({anchor.x - 10.5f, anchor.y - 18.0f});
+            shell.setPosition({center.x, center.y - 7.0f});
             shell.setFillColor(sf::Color(99, 111, 56, 235));
             shell.setOutlineThickness(2.0f);
             shell.setOutlineColor(husk.owner == boardSnapshot.yourPlayer
                 ? sf::Color(133, 202, 235) : sf::Color(235, 133, 133));
             window.draw(shell);
-            drawText(window, font, "Husk", 12, {anchor.x - 16.0f, anchor.y + 10.0f}, sf::Color(229, 231, 177));
+            drawCenteredText(window, font, "Husk", 11,
+                             {center.x, center.y + cell.height * 0.5f - 8.0f}, sf::Color(229, 231, 177));
         }
 
         // A Blight is a noninteractive, owner-visible board marker.
         for (const game_data::Trap& trap : boardSnapshot.traps)
         {
-            if (trap.owner != boardSnapshot.yourPlayer) continue;
-            const sf::Vector2f anchor = boardFootprintAnchor(trap.row, trap.column, 1, 1, boardSnapshot.yourPlayer);
-            sf::CircleShape mark(9.0f, 4);
-            mark.setPosition({anchor.x - 9.0f, anchor.y - 9.0f});
+            if (trap.owner != boardSnapshot.yourPlayer || !game_data::inBounds(trap.row, trap.column)) continue;
+            const BoardCellMetrics cell = drawnBoardCellMetrics(trap.row, trap.column);
+            const auto& notes = effects[game_data::squareIndex(trap.row, trap.column)];
+            const auto* unit = game_data::findPieceAt(boardSnapshot.pieces, trap.row, trap.column);
+            if (notes.hexes || notes.husk || unit)
+            {
+                cornerTag(cell, unit && unit->owner == 1 ? MarkerCorner::BottomRight : MarkerCorner::BottomLeft,
+                    game_data::trapObjectName(trap.effect), sf::Color(239, 188, 242));
+                continue;
+            }
+            sf::CircleShape mark(8.0f, 4);
+            mark.setOrigin({8.0f, 8.0f});
+            mark.setPosition({cell.center.x - 16.0f, cell.center.y - 7.0f});
             mark.setFillColor(sf::Color(108, 46, 112, 235));
             mark.setOutlineThickness(2.0f);
             mark.setOutlineColor(sf::Color(232, 160, 235));
             window.draw(mark);
-            drawText(window, font, game_data::trapObjectName(trap.effect), 12,
-                     {anchor.x - 17.0f, anchor.y + 8.0f}, sf::Color(239, 188, 242));
+            markerLabel(cell, game_data::trapObjectName(trap.effect), -16.0f, false, sf::Color(239, 188, 242));
         }
 
-        // Traces markers are public and noninteractive; leave the existing
-        // owner-only Blight at its original position even when they overlap.
-        std::array<unsigned, game_data::BoardSquares> traceCounts{};
+        // Reserve the same side for public Traces whether or not a private
+        // Blight exists. Several Traces can occupy one square. Stack two tags
+        // within that square and provide the names in the ribbon on hover.
+        std::string hoveredTraces;
         for (const game_data::BoardMarker& marker : boardSnapshot.boardMarkers)
         {
             if (!game_data::inBounds(marker.row, marker.column)) continue;
-            const sf::Vector2f anchor = boardFootprintAnchor(marker.row, marker.column, 1, 1, boardSnapshot.yourPlayer);
-            const unsigned earlierHere = traceCounts[game_data::squareIndex(marker.row, marker.column)]++;
-            // Always offset Traces, independent of hidden information.
-            const sf::Vector2f center = anchor + sf::Vector2f{21.0f, -12.0f - 14.0f * earlierHere};
+            const BoardCellMetrics cell = drawnBoardCellMetrics(marker.row, marker.column);
+            const auto square = game_data::squareIndex(marker.row, marker.column);
+            auto& notes = effects[square];
+            const unsigned slot = notes.traceSlot++;
+            const sf::Color ownerEdge = marker.owner == me
+                ? sf::Color(157, 222, 250) : sf::Color(255, 183, 164);
+            if (!gameDragActive && pointInConvex(currentPointer, cell.corners))
+            {
+                if (!hoveredTraces.empty()) hoveredTraces += "  |  ";
+                hoveredTraces += (marker.owner == me ? "Your " : "Enemy ") + marker.definition.name;
+            }
+            if (notes.husk || game_data::findPieceAt(boardSnapshot.pieces, marker.row, marker.column) ||
+                (notes.hexes && notes.traces == 1))
+            {
+                if (slot) continue;
+                sf::Texture* icon = marker.definition.imagePath.empty()
+                    ? nullptr : textures.load(marker.definition.imagePath);
+                const std::string label = notes.traces == 1
+                    ? (icon ? "" : marker.definition.name)
+                    : (icon ? "+" + std::to_string(notes.traces - 1) : "T" + std::to_string(notes.traces));
+                cornerTag(cell, MarkerCorner::TopRight, label, ownerEdge, icon, marker.definition.imagePath);
+                continue;
+            }
+            if (notes.traces > 1)
+            {
+                if (slot > 1) continue;
+                const bool more = slot == 1 && notes.traces > 2;
+                const float width = (cell.corners[1].x - cell.corners[0].x) * 0.5f - 4.0f;
+                const float height = std::min(17.0f, (cell.height - 8.0f) * 0.5f);
+                const sf::Vector2f center = cell.center + sf::Vector2f{
+                    width * 0.5f + 1.0f, (height + 3.0f) * (slot ? 0.5f : -0.5f)};
+                const std::string label = more ? "+" + std::to_string(notes.traces - 1)
+                                               : marker.definition.name;
+                drawCutPlate(center - sf::Vector2f{width, height} * 0.5f, {width, height},
+                             3.0f, BoardPlate, more ? BoardBrass : ownerEdge, 1.0f);
+                sf::Text tag(font, elideToWidth(font, label, 11, width + 6.0f), 11);
+                tag.setFillColor(more ? BoardParchment : ownerEdge);
+                if (tag.getLocalBounds().size.x > width - 3.0f)
+                    tag.setScale({(width - 3.0f) / tag.getLocalBounds().size.x, 1.0f});
+                centerText(tag, center);
+                drawCrispText(window, tag);
+                continue;
+            }
+            const sf::Vector2f center = cell.center + sf::Vector2f{14.0f, 6.0f};
             sf::Texture* markerArt = marker.definition.imagePath.empty()
                 ? nullptr : textures.load(marker.definition.imagePath);
-            const float markerRadius = markerArt ? 20.0f : 9.0f;
+            const float markerRadius = markerArt ? std::min(16.0f, (cell.height - 17.0f) * 0.5f) : 9.0f;
             sf::CircleShape petals(markerRadius, 8);
             petals.setOrigin({markerRadius, markerRadius});
             petals.setPosition(center);
-            petals.setFillColor(markerArt ? sf::Color::Transparent : sf::Color(39, 105, 80, 245));
+            petals.setFillColor(markerArt ? sf::Color(14, 27, 24, 235) : sf::Color(39, 105, 80, 245));
             petals.setOutlineThickness(2.0f);
-            petals.setOutlineColor(marker.owner == boardSnapshot.yourPlayer
-                ? sf::Color(157, 222, 250) : sf::Color(255, 183, 164));
+            petals.setOutlineColor(ownerEdge);
             window.draw(petals);
             if (markerArt)
             {
-                sf::Sprite sprite(*markerArt);
-                const auto size = markerArt->getSize();
-                const float scale = 40.0f / static_cast<float>(std::max(size.x, size.y));
-                sprite.setOrigin({size.x * 0.5f, size.y * 0.5f});
-                sprite.setPosition(center);
-                sprite.setScale({scale, scale});
-                window.draw(sprite);
+                const auto art = visibleFrameBounds(marker.definition.imagePath, *markerArt, 1);
+                const sf::Vector2f radius{markerRadius, markerRadius};
+                drawTextureRectContain(window, *markerArt, art, {center - radius, radius * 2.0f});
             }
             else
             {
@@ -3015,58 +3246,41 @@
                 seed.setFillColor(sf::Color(255, 224, 119));
                 window.draw(seed);
             }
-            drawText(window, font, marker.definition.name, 12,
-                {center.x - 15.0f, center.y - (markerArt ? 30.0f : 22.0f)}, sf::Color(212, 255, 197), 86.0f);
+            markerLabel(cell, marker.definition.name, 14.0f, true, sf::Color(212, 255, 197));
         }
 
-        // Persistent attachments remain visible on their board targets.
-        for (const game_data::Enchantment& enchantment : boardSnapshot.enchantments)
+        for (int square = 0; square < game_data::BoardSquares; ++square)
         {
-            if (enchantment.target == static_cast<std::uint8_t>(game_data::EnchantmentTarget::Player))
+            const auto& notes = effects[square];
+            if (!notes.firstHex) continue;
+            const int row = square / game_data::BoardSize;
+            const int column = square % game_data::BoardSize;
+            const auto cell = drawnBoardCellMetrics(row, column);
+            const auto& path = notes.firstHex->imagePath;
+            sf::Texture* icon = notes.hexes == 1 && !path.empty() ? cardArtTexture(path) : nullptr;
+            const std::string label = notes.hexes > 1 ? "x" + std::to_string(notes.hexes) : "E";
+            const sf::Color edge(223, 164, 255);
+            if (notes.traces || notes.husk || notes.blight ||
+                game_data::findPieceAt(boardSnapshot.pieces, row, column))
             {
+                cornerTag(cell, MarkerCorner::TopLeft, icon ? "" : label, edge, icon, path);
                 continue;
             }
-            int row = enchantment.targetRow;
-            int column = enchantment.targetColumn;
-            int footprintWidth = 1;
-            int footprintHeight = 1;
-            if (enchantment.target == static_cast<std::uint8_t>(game_data::EnchantmentTarget::Piece))
-            {
-                const game_data::Piece* targetPiece = gamePieceById(enchantment.targetPieceId);
-                if (!targetPiece)
-                {
-                    continue;
-                }
-                row = targetPiece->row;
-                column = targetPiece->column;
-                footprintWidth = targetPiece->width;
-                footprintHeight = targetPiece->height;
-            }
-            if (!game_data::inBounds(row, column))
-            {
-                continue;
-            }
-            const sf::Vector2f anchor = boardFootprintAnchor(
-                row,
-                column,
-                footprintWidth,
-                footprintHeight,
-                boardSnapshot.yourPlayer);
-            const sf::Vector2f badgePosition{anchor.x + 12.0f, anchor.y - 35.0f};
-            sf::CircleShape badge(11.0f);
-            badge.setPosition({badgePosition.x - 11.0f, badgePosition.y - 11.0f});
+            // A square-only enchantment belongs inside that square, even
+            // on the shallow far rank and along the top edge of the board.
+            const sf::Vector2f radius{11.0f, 11.0f};
+            const sf::Vector2f center = cell.center;
+            sf::CircleShape badge(radius.x);
+            badge.setPosition(center - radius);
             badge.setFillColor(sf::Color(94, 47, 128, 230));
             badge.setOutlineThickness(2.0f);
-            badge.setOutlineColor(sf::Color(223, 164, 255));
+            badge.setOutlineColor(edge);
             window.draw(badge);
-            if (sf::Texture* icon = cardArtTexture(enchantment.imagePath))
-            {
-                drawContainSprite(window, *icon, {{badgePosition.x - 8.0f, badgePosition.y - 8.0f}, {16.0f, 16.0f}});
-            }
+            occupiedLabels.push_back({center - radius, radius * 2.0f});
+            if (icon)
+                drawContainSprite(window, *icon, {center - sf::Vector2f{8.0f, 8.0f}, {16.0f, 16.0f}});
             else
-            {
-                drawText(window, font, "E", 12, {badgePosition.x - 4.0f, badgePosition.y - 8.0f}, sf::Color::White);
-            }
+                drawCenteredText(window, font, label, 12, center, sf::Color::White);
         }
 
         // Compact game readout. Player ownership is always laid out from left
@@ -3121,7 +3335,7 @@
                 std::chrono::steady_clock::time_point{}
             ? 0
             : std::chrono::duration_cast<std::chrono::milliseconds>(
-                  std::chrono::steady_clock::now() - gameSnapshotReceivedAt).count();
+                  matchClockNow() - gameSnapshotReceivedAt).count();
         const auto liveTimer = [&](std::int64_t remainingMs, bool ticking) {
             return std::max<std::int64_t>(
                 0,
@@ -3158,30 +3372,15 @@
                                           const std::string& caption,
                                           const std::string& value,
                                           sf::Color valueColor) {
-            const unsigned int captionSize = drawStoryMode
-                ? (compactGameHud ? 9 : 10)
-                : 8;
-            const unsigned int valueSize = drawStoryMode
-                ? (compactGameHud ? 17 : 20)
-                : (compactGameHud ? 14 : 16);
-            sf::Text captionText(font, caption, captionSize);
-            if (drawStoryMode)
-            {
-                captionText.setStyle(sf::Text::Bold);
-                captionText.setLetterSpacing(0.94f);
-            }
-            captionText.setFillColor(
-                drawStoryMode ? withAlpha(BoardParchment, 244)
-                          : withAlpha(BoardParchmentMuted, 208));
-            captionText.setOutlineThickness(drawStoryMode ? 1.0f : 0.0f);
-            captionText.setOutlineColor(sf::Color(0, 0, 0, 190));
-            centerText(captionText, {center.x, center.y - (compactGameHud ? 7.0f : 9.0f)});
+            sf::Text captionText(font, caption, 10);
+            captionText.setFillColor(BoardParchment);
+            centerText(captionText, {center.x, center.y - (compactGameHud ? 7.0f : 10.0f)});
             drawCrispText(window, captionText);
 
-            sf::Text valueText(font, value, valueSize);
+            sf::Text valueText(font, value, compactGameHud ? 15 : 18);
             valueText.setStyle(sf::Text::Bold);
             valueText.setFillColor(valueColor);
-            valueText.setOutlineThickness(1.0f);
+            valueText.setOutlineThickness(0.8f);
             valueText.setOutlineColor(sf::Color(0, 0, 0, 170));
             centerText(valueText, {center.x, center.y + (compactGameHud ? 7.0f : 9.0f)});
             drawCrispText(window, valueText);
@@ -3218,7 +3417,6 @@
         }
         const auto drawPlayerBanner = [&](int playerNumber,
                                           const game_data::PlayerSnapshot& player) {
-            const bool leftSide = playerNumber == 1;
             const float x = gamePlayerBannerX(window, playerNumber);
             const float bannerHeight = gamePlayerBannerHeight(window);
             const bool isActive = playerNumber == activePlayer &&
@@ -3282,26 +3480,19 @@
                 [&](const game_data::Piece& piece) { return piece.owner == playerNumber; }));
 
             {
-                // Three separate figures remain substantially more legible than
-                // two sentence-like lines in the compact HUD. The same visual
-                // vocabulary now works at both supported capture sizes.
-                const float figureStep = drawStoryMode && compactGameHud ? 60.0f : 58.0f;
                 const int figureCount = drawStoryMode
                     ? (storyEconomyIntroduced ? 3 : 1)
                     : (enchantmentCount > 0 ? 3 : 2);
-                const float figureBlockX = x +
-                    (GamePlayerBannerWidth - figureStep * static_cast<float>(figureCount)) * 0.5f;
-                // Compact Story Mode places Exit/Restart directly beneath the
-                // friendly banner. Keep the live figures above those buttons;
-                // the opponent uses the same row for a stable comparison.
-                const float figureY = compactGameHud
-                    ? GameTopBarY + 40.0f
-                    : GameTopBarY + GamePlayerBannerHeight - 21.0f;
-                float slot = 0.0f;
+                // The Resources caption needs more room than Units or Hex.
+                constexpr std::array<float, 3> threeColumns{39.0f, 101.0f, 151.0f};
+                const float figureY = GameTopBarY + (compactGameHud ? 36.0f : 66.0f);
+                std::size_t slot = 0;
                 const auto nextFigureCenter = [&]() {
-                    const float center = figureBlockX + figureStep * (slot + 0.5f);
-                    slot += 1.0f;
-                    return sf::Vector2f{center, figureY};
+                    const float center = figureCount == 3 ? threeColumns[slot]
+                        : figureCount == 2 ? (slot == 0 ? 52.0f : 130.0f)
+                                           : GamePlayerBannerWidth * 0.5f;
+                    ++slot;
+                    return sf::Vector2f{x + center, figureY};
                 };
                 if (drawStoryMode)
                 {
@@ -3332,12 +3523,17 @@
                 }
             }
 
-            // Name and player clock share the upper row, away from the sigil.
-            const float textLeft = x + (compactGameHud ? 9.0f : 22.0f);
-            const float textRight = x + GamePlayerBannerWidth -
-                (compactGameHud && boardSnapshot.timersEnabled ? 62.0f
-                                                              : compactGameHud ? 9.0f : 22.0f);
-            const float textWidth = std::max(30.0f, textRight - textLeft);
+            const std::int64_t clockMs = liveTimer(
+                player.clockRemainingMs,
+                phase == game_data::Phase::Playing && playerNumber == boardSnapshot.activePlayer);
+            const bool clockPaused = drawStoryMode && storyClockPausedForReading &&
+                playerNumber == boardSnapshot.activePlayer;
+            sf::Text clockText(font, clockPaused ? std::string("PAUSED") : timerText(clockMs), 13);
+            const float clockWidth = clockText.getLocalBounds().size.x;
+            const float nameInset = compactGameHud ? 10.0f : 16.0f;
+            const float textLeft = x + nameInset;
+            const float textWidth = GamePlayerBannerWidth - 2.0f * nameInset -
+                (compactGameHud && boardSnapshot.timersEnabled ? clockWidth + 8.0f : 0.0f);
             std::string displayName = playerDisplayName(playerNumber);
             if (drawStoryMode && playerNumber == me)
             {
@@ -3348,35 +3544,96 @@
                 elideToWidth(font, displayName, compactGameHud ? 13 : 14, textWidth),
                 compactGameHud ? 13 : 14);
             nameText.setFillColor(isActive ? BoardParchment : withAlpha(BoardParchmentMuted, 226));
-            nameText.setPosition({
-                textLeft,
-                GameTopBarY + 10.0f});
+            nameText.setPosition({textLeft, GameTopBarY + (compactGameHud ? 5.0f : 10.0f)});
             drawCrispText(window, nameText);
 
             if (boardSnapshot.timersEnabled)
             {
-                const std::int64_t clockMs = liveTimer(
-                    player.clockRemainingMs,
-                    phase == game_data::Phase::Playing &&
-                        playerNumber == boardSnapshot.activePlayer);
-                const bool clockPaused = drawStoryMode && storyClockPausedForReading &&
-                    playerNumber == boardSnapshot.activePlayer;
-                sf::Text clockText(
-                    font,
-                    clockPaused ? std::string("PAUSED") : timerText(clockMs),
-                    13);
                 clockText.setFillColor(!clockPaused && clockMs <= 30'000
                     ? sf::Color(233, 128, 106)
                     : withAlpha(BoardParchmentMuted, 232));
                 clockText.setPosition(compactGameHud
-                    ? sf::Vector2f{x + GamePlayerBannerWidth - 55.0f, GameTopBarY + 10.0f}
-                    : sf::Vector2f{textLeft, GameTopBarY + 36.0f});
+                    ? sf::Vector2f{x + GamePlayerBannerWidth - nameInset - clockWidth, GameTopBarY + 5.0f}
+                    : sf::Vector2f{textLeft, GameTopBarY + 32.0f});
                 drawCrispText(window, clockText);
             }
         };
 
         drawPlayerBanner(1, playerOne);
         drawPlayerBanner(2, playerTwo);
+        paintHealth();
+
+        for (auto effect = floatingNumberEffects.begin(); effect != floatingNumberEffects.end();)
+        {
+            const float elapsed = animationTime - effect->startTime;
+            const float progress = std::clamp(elapsed / effect->duration, 0.0f, 1.0f);
+            if (progress >= 1.0f)
+            {
+                effect = floatingNumberEffects.erase(effect);
+                continue;
+            }
+
+            // Position in the current layout, even when resized mid-animation.
+            // The wide HUD has a turn plaque immediately below the banner.
+            const bool gain = effect->value > 0;
+            const bool resource = effect->player != 0;
+            sf::Vector2f center;
+            if (resource)
+            {
+                const float x = gamePlayerBannerX(window, effect->player);
+                if (compactGameHud)
+                {
+                    const float inset = gain ? 30.0f : 80.0f;
+                    center = {x + (effect->player == 1 ? inset : GamePlayerBannerWidth - inset),
+                              BoardOriginY - 9.0f - 11.0f * progress};
+                }
+                else
+                {
+                    center = {x + (gain ? 107.0f : 151.0f), GameTopBarY + 41.0f - 4.0f * progress};
+                }
+            }
+            else
+            {
+                center = boardFootprintAnchor(effect->row, effect->column, 1, 1, boardSnapshot.yourPlayer);
+                center.y -= 14.0f + 22.0f * progress;
+            }
+            sf::Text amount(font, (gain ? "+" : "") + std::to_string(effect->value), resource ? 15 : 18);
+            const auto alpha = static_cast<std::uint8_t>(255.0f * (1.0f - progress));
+            amount.setFillColor(gain ? sf::Color(146, 232, 166, alpha) : sf::Color(255, 136, 112, alpha));
+            amount.setOutlineColor(sf::Color(10, 14, 16, alpha));
+            amount.setOutlineThickness(1.4f);
+            const float width = amount.getLocalBounds().size.x;
+            if (width > 40.0f) amount.setScale({40.0f / width, 1.0f});
+            if (!resource)
+            {
+                // Leave room for a second effect (for instance, damage and
+                // healing on the same square) as well as occupied ranks.
+                const sf::Vector2f size = amount.getGlobalBounds().size + sf::Vector2f{4.0f, 4.0f};
+                for (const sf::Vector2f offset : {sf::Vector2f{}, {0.0f, -size.y}, {size.x, 0.0f},
+                                                 {-size.x, 0.0f}, {0.0f, size.y},
+                                                 {size.x, -size.y}, {-size.x, -size.y}})
+                {
+                    const sf::Vector2f candidate = center + offset;
+                    const sf::FloatRect bounds(candidate - size * 0.5f, size);
+                    if (bounds.position.y > BoardArtTop && bounds.position.y + size.y < GameBottomBarY &&
+                        std::none_of(occupiedLabels.begin(), occupiedLabels.end(), [&](const sf::FloatRect& prior) {
+                            return bounds.findIntersection(prior).has_value();
+                        }) &&
+                        std::none_of(healthBadges.begin(), healthBadges.end(), [&](const HealthBadge& badge) {
+                            return std::abs(candidate.y - badge.center.y) < size.y * 0.5f + 12.0f &&
+                                std::abs(candidate.x - badge.center.x) < size.x * 0.5f + 12.0f;
+                        }))
+                    {
+                        center = candidate;
+                        break;
+                    }
+                }
+                occupiedLabels.emplace_back(center - size * 0.5f, size);
+            }
+            centerText(amount, center);
+            drawCrispText(window, amount);
+            ++effect;
+        }
 
         // ---- Active turn readout ---------------------------------------------
         {
@@ -3428,7 +3685,7 @@
                     }
                 }
             }
-            const std::string turnLabel = phase == game_data::Phase::GameOver
+            const std::string turnLabel = storyResultAction || phase == game_data::Phase::GameOver
                 ? std::string("MATCH OVER")
                 : (phase == game_data::Phase::HeroPlacement
                     ? std::string("DEPLOY YOUR HEROES")
@@ -3440,38 +3697,41 @@
                 ? BoardCenterX - GameTurnPlaqueWidth * 0.5f
                 : gamePlayerBannerX(window, turnPlayer);
             const float turnY = compactGameHud ? GameTopBarY : GameTurnPlaqueY;
-            const sf::Color accent = phase == game_data::Phase::GameOver
+            const sf::Color accent = storyResultAction || phase == game_data::Phase::GameOver
                 ? BoardBrass
                 : ownerColor(turnPlayer);
 
             drawBeveledPlate(
                 window,
                 {turnX, turnY},
-                {GameTurnPlaqueWidth, GameTurnPlaqueHeight},
+                {GameTurnPlaqueWidth, compactGameHud ? GameCompactTurnPlaqueHeight : GameTurnPlaqueHeight},
                 withAlpha(BoardPlate, 238),
                 accent,
                 true,
                 12.0f);
 
-            const unsigned int turnLabelSize = compactGameHud ? 11 : 10;
-            const std::string fittedTurnLabel =
-                elideToWidth(font, turnLabel, turnLabelSize, GameTurnPlaqueWidth - 16.0f);
-            sf::Text label(font, fittedTurnLabel, turnLabelSize);
-            label.setLetterSpacing(1.05f);
+            const bool showTurnClock =
+                !storyResultAction && boardSnapshot.timersEnabled && phase != game_data::Phase::GameOver;
+            const bool inlineClock = compactGameHud && showTurnClock;
+            const float clockSpace = inlineClock ? 53.0f : 0.0f;
+            const float turnWidth = GameTurnPlaqueWidth - 18.0f - clockSpace;
+            sf::Text label(font, turnLabel, 11);
+            if (label.getLocalBounds().size.x > turnWidth)
+            {
+                label.setScale({turnWidth / label.getLocalBounds().size.x, 1.0f});
+            }
             label.setFillColor(BoardParchment);
             label.setOutlineThickness(1.0f);
             label.setOutlineColor(sf::Color(0, 0, 0, 190));
-            const bool showTurnClock =
-                boardSnapshot.timersEnabled && phase != game_data::Phase::GameOver;
             const sf::Vector2f turnLabelCenter{
-                turnX + GameTurnPlaqueWidth * 0.5f,
-                turnY + (showTurnClock ? 14.0f : 24.0f)};
+                turnX + (GameTurnPlaqueWidth - clockSpace) * 0.5f,
+                turnY + (compactGameHud ? (showTurnClock ? 13.0f : 16.0f) : (showTurnClock ? 14.0f : 24.0f))};
             centerText(label, turnLabelCenter);
             drawCrispText(window, label);
 
             // The turn clock is meaningless once the match is decided, so the
             // plaque drops the drain row rather than freezing a stale figure.
-            if (boardSnapshot.timersEnabled && phase != game_data::Phase::GameOver)
+            if (showTurnClock)
             {
                 const std::int64_t liveTurnRemainingMs = liveTimer(
                     boardSnapshot.turnRemainingMs,
@@ -3491,9 +3751,11 @@
                     : withAlpha(BoardParchmentMuted, 240));
                 const float trackX = turnX + 10.0f;
                 const float trackWidth = GameTurnPlaqueWidth - 20.0f;
-                const float rowY = turnY + 41.0f;
+                const float rowY = turnY + (compactGameHud ? 24.0f : 41.0f);
 
-                centerText(turnClock, {turnX + GameTurnPlaqueWidth * 0.5f, turnY + 29.0f});
+                centerText(turnClock, compactGameHud
+                    ? sf::Vector2f{turnX + GameTurnPlaqueWidth - 36.0f, turnY + 13.0f}
+                    : sf::Vector2f{turnX + GameTurnPlaqueWidth * 0.5f, turnY + 29.0f});
                 drawCrispText(window, turnClock);
 
                 sf::RectangleShape track({trackWidth, 4.0f});
@@ -3515,8 +3777,15 @@
             }
         }
 
-        if (displayedClockWarning &&
-            std::chrono::steady_clock::now() < displayedClockWarning->visibleUntil)
+        const sf::Vector2f ribbonSize = compactGameHud
+            ? sf::Vector2f{GameCompactStoryRestartButtonX + GameCompactStoryButtonWidth -
+                           GameCompactStoryExitButtonX, GameCompactRibbonHeight}
+            : sf::Vector2f{600.0f, 42.0f};
+        const sf::Vector2f ribbonPosition{
+            BoardCenterX - ribbonSize.x * 0.5f, compactGameHud ? GameCompactRibbonY : 18.0f};
+        const bool showClockWarning = !storyResultAction && displayedClockWarning &&
+            matchClockNow() < displayedClockWarning->visibleUntil;
+        if (showClockWarning)
         {
             const bool myClock = displayedClockWarning->playerNumber == me;
             const std::int64_t thresholdSeconds = displayedClockWarning->thresholdMs / 1000;
@@ -3531,24 +3800,20 @@
             const auto accentRed = static_cast<std::uint8_t>(235.0f + pulse * 20.0f);
             const auto accentGreen = static_cast<std::uint8_t>(92.0f + pulse * 45.0f);
             const sf::Color accent(accentRed, accentGreen, 72);
-            constexpr sf::Vector2f warningSize{360.0f, 42.0f};
-            const sf::Vector2f warningPosition{
-                BoardCenterX - warningSize.x * 0.5f,
-                BoardOriginY + 8.0f};
             drawBeveledPlate(
                 window,
-                warningPosition,
-                warningSize,
+                ribbonPosition,
+                ribbonSize,
                 sf::Color(52, 14, 12, 242),
                 accent,
                 true,
                 8.0f);
-            sf::Text clockWarningText(font, warningText, 18);
+            sf::Text clockWarningText(font, warningText, compactGameHud ? 13 : 16);
             clockWarningText.setFillColor(sf::Color(255, 238, 212));
             centerText(
                 clockWarningText,
-                {BoardCenterX, warningPosition.y + warningSize.y * 0.5f});
-            window.draw(clockWarningText);
+                {BoardCenterX, ribbonPosition.y + ribbonSize.y * 0.5f});
+            drawCrispText(window, clockWarningText);
         }
 
         // Keep the figures clear. Only the hovered or selected unit gets a
@@ -3578,8 +3843,8 @@
                 if (mustSurvive) status += "  |  Must survive";
                 const std::string role = details->id == requiredStoryActorId ? "ACT NEXT" :
                     details->id == requiredStoryTargetId ? "TARGET" : "";
-                const auto card = placeStoryOverlay({232.0f, role.empty() ? 56.0f : 75.0f},
-                    boardSnapshot.pieces, details->id, me);
+                const auto card = storyOverlaySpace(boardSnapshot.pieces, details->id, me, healthBadges, true)
+                    .place({232.0f, role.empty() ? 56.0f : 75.0f}).bounds;
                 drawBeveledPlate(window, card.position, card.size, sf::Color(14, 24, 25, 246),
                     mustSurvive ? BoardBrassBright : BoardBrassDim, false, 7.0f);
                 drawText(window, font, elideToWidth(font, details->name, 14, 208.0f), 14,
@@ -3608,6 +3873,14 @@
             drawCutPlate(
                 barPosition, barSize, 14.0f, sf::Color(10, 15, 16, 236), BoardBrassDim, 1.6f);
         }
+
+        // Story corrections share the instruction panel. A multi-card hand
+        // leaves only a narrow column there, so use the command ribbon instead.
+        // The card-choice dialog renders its own correction.
+        const bool showCorrection = drawStoryMode && storyStage == StoryStage::Objective &&
+            !storyCorrection.empty() && pendingCardChoices().empty() && !gameDragActive;
+        const bool correctionInRibbon = showCorrection && boardSnapshot.hand.size() > 1 &&
+            wrapText(font, storyCorrection, 14, HandStartX - 12.0f - GameBottomLeftX - 20.0f).size() > 4;
 
         // The command ribbon explains the exact visual grammar currently on the
         // board. It is presentation-only: selection, legal-square calculation,
@@ -3665,18 +3938,27 @@
                 }
                 else
                 {
-                    instruction = "BRASS MARKERS SHOW LEGAL DEPLOYMENT";
+                    instruction = "DEPLOY ON A LIT SQUARE";
                 }
             }
 
-            const bool statusRibbon =
-                !drawStoryMode && title.empty() && !boardSnapshot.status.empty();
-            if (statusRibbon)
+            const bool showEffects = title.empty() && !correctionInRibbon &&
+                (!hoveredTraces.empty() || !hoveredHexes.empty());
+            const bool statusRibbon = correctionInRibbon || showEffects ||
+                (!drawStoryMode && title.empty() && !boardSnapshot.status.empty());
+            if (showEffects)
             {
-                title = "STATUS";
-                instruction = boardSnapshot.status;
+                title = hoveredHexes.empty() ? "TRACES" : hoveredTraces.empty() ? "HEXES" : "EFFECTS";
+                instruction = hoveredTraces;
+                if (!hoveredTraces.empty() && !hoveredHexes.empty()) instruction += "  |  ";
+                instruction += hoveredHexes;
+            }
+            else if (statusRibbon)
+            {
+                title = correctionInRibbon ? "RETRY" : "STATUS";
+                instruction = correctionInRibbon ? storyCorrection : boardSnapshot.status;
                 const std::string normalizedStatus = game_data::normalizedAbility(instruction);
-                if (normalizedStatus.find("cannot") != std::string::npos ||
+                if (correctionInRibbon || normalizedStatus.find("cannot") != std::string::npos ||
                     normalizedStatus.find("must") != std::string::npos ||
                     normalizedStatus.find("need") != std::string::npos ||
                     normalizedStatus.find("invalid") != std::string::npos ||
@@ -3691,16 +3973,6 @@
                 return;
             }
 
-            const sf::Vector2f ribbonSize = statusRibbon
-                ? sf::Vector2f{620.0f, 20.0f}
-                : sf::Vector2f{420.0f, 17.0f};
-            // Keep the ribbon clear of the highest possible hand-card lift and
-            // its overhanging cost gem. The old 449px band let those gems cover
-            // the title and the start of the instruction.
-            const float ribbonBottom = HandY - HandHoverLift - 12.0f;
-            const sf::Vector2f ribbonPosition{
-                BoardCenterX - ribbonSize.x * 0.5f,
-                ribbonBottom - ribbonSize.y};
             drawCutPlate(
                 ribbonPosition,
                 ribbonSize,
@@ -3708,36 +3980,73 @@
                 sf::Color(7, 13, 14, 238),
                 withAlpha(accent, 210),
                 1.2f);
-            const float titleWidth = statusRibbon ? 54.0f : 116.0f;
-            sf::Text titleText(font, elideToWidth(font, title, 9, titleWidth), 9);
+            const float separatorX = ribbonPosition.x +
+                (statusRibbon ? (compactGameHud ? 66.0f : 82.0f) : (compactGameHud ? 136.0f : 170.0f));
+            const float titleWidth = separatorX - ribbonPosition.x - 20.0f;
+            const unsigned int size = compactGameHud ? 11 : 13;
+            const float centerY = ribbonPosition.y + ribbonSize.y * 0.5f;
+            sf::Text titleText(font, elideToWidth(font, title, size, titleWidth), size);
             titleText.setFillColor(BoardParchment);
-            titleText.setPosition({ribbonPosition.x + 11.0f, ribbonPosition.y + 4.0f});
+            centerText(titleText, {ribbonPosition.x + (titleWidth + 20.0f) * 0.5f, centerY});
             drawCrispText(window, titleText);
-            const float separatorX = ribbonPosition.x + (statusRibbon ? 66.0f : 136.0f);
             drawEdgeLine(
                 window,
                 {separatorX, ribbonPosition.y + 4.0f},
                 {separatorX, ribbonPosition.y + ribbonSize.y - 4.0f},
                 1.0f,
                 withAlpha(accent, 180));
-            const float instructionWidth =
-                ribbonSize.x - (separatorX - ribbonPosition.x) - 20.0f;
-            sf::Text instructionText(
-                font,
-                elideToWidth(font, instruction, 8, instructionWidth),
-                8);
-            instructionText.setLetterSpacing(1.08f);
-            instructionText.setFillColor(withAlpha(accent, 246));
-            instructionText.setPosition({separatorX + 11.0f, ribbonPosition.y + 5.0f});
+            const float instructionWidth = ribbonSize.x - (separatorX - ribbonPosition.x) - 20.0f;
+            if (statusRibbon && sf::Text(font, instruction, size).getLocalBounds().size.x > instructionWidth)
+            {
+                const unsigned int lineSize = compactGameHud ? 10u : 12u;
+                auto lines = wrapText(font, instruction, lineSize, instructionWidth);
+                // Keep a target and its effect on the same line when the
+                // ribbon can break between whole items.
+                if (showEffects && lines.size() == 2)
+                {
+                    constexpr std::string_view divider = "  |  ";
+                    float best = instructionWidth;
+                    for (auto i = instruction.find(divider); i != std::string::npos;
+                         i = instruction.find(divider, i + divider.size()))
+                    {
+                        auto top = instruction.substr(0, i);
+                        auto bottom = instruction.substr(i + divider.size());
+                        const float width = std::max(sf::Text(font, top, lineSize).getLocalBounds().size.x,
+                            sf::Text(font, bottom, lineSize).getLocalBounds().size.x);
+                        if (width <= best)
+                        {
+                            best = width;
+                            lines = {std::move(top), std::move(bottom)};
+                        }
+                    }
+                }
+                const float dy = compactGameHud ? 7.0f : 8.0f;
+                const float textCenterX = separatorX + 10.0f + instructionWidth * 0.5f;
+                drawCenteredText(window, font, elideToWidth(font, lines.front(), lineSize, instructionWidth), lineSize,
+                                 {textCenterX, centerY - (lines.size() > 1 ? dy : 0.0f)}, accent);
+                if (lines.size() > 1)
+                {
+                    const std::string last = lines[1] + (lines.size() > 2 ? "..." : "");
+                    drawCenteredText(window, font, elideToWidth(font, last, lineSize, instructionWidth),
+                                     lineSize, {textCenterX, centerY + dy}, accent);
+                }
+                return;
+            }
+            sf::Text instructionText(font, elideToWidth(font, instruction, size, instructionWidth), size);
+            instructionText.setFillColor(accent);
+            centerText(instructionText, {separatorX + 10.0f + instructionWidth * 0.5f, centerY});
             drawCrispText(window, instructionText);
         };
-        drawCommandIntent();
+        if (!showClockWarning && !storyResultAction) drawCommandIntent();
 
         // Story Mode teaches the same deck, draw, and discard actions as an
         // ordinary match. Keep their real controls visible; the authored-step
         // validator still rejects actions that are not the current lesson.
-        const bool commandBarActive = phase == game_data::Phase::Playing;
-        if (commandBarActive)
+        const bool preserveStoryPiles = drawStoryMode && !storyResultAction && boardSnapshot.hand.empty() &&
+            phase == game_data::Phase::Playing && mine.drawPileCount > 0;
+        const bool showHand = !storyResultAction && !boardSnapshot.hand.empty();
+        const bool showPiles = !drawStoryMode || showHand || preserveStoryPiles;
+        if (phase == game_data::Phase::Playing && showPiles)
         {
             const bool canDraw = playerCanDrawCard();
             std::string drawCaption = "WAIT";
@@ -3763,28 +4072,40 @@
             {
                 drawCaption = "CLICK DECK";
             }
-            drawDrawPile(
-                mine.drawPileCount,
-                canDraw,
-                isDrawPileAtPixel(currentPointer),
-                drawCaption);
-
-            const bool draggingHandCard =
-                gameDragActive &&
-                gameDragKind == GameDragKind::HandCard &&
-                draggingHandIndex;
+            const bool draggingHandCard = gameDragActive && gameDragKind == GameDragKind::HandCard &&
+                draggingHandIndex.has_value();
             const bool draggingHandOverTrash =
-                draggingHandCard &&
-                isDiscardTrashCanAtPixel(gameDragCurrentPos);
-            drawDiscardTrashCan(playerCanDiscardThisTurn(), draggingHandCard, draggingHandOverTrash);
+                draggingHandCard && isDiscardTrashCanAtPixel(gameDragCurrentPos);
+            if (stackedStoryPiles())
+            {
+                const auto compactPile = [&](sf::FloatRect bounds, const std::string& label,
+                                             const std::string& detail, bool available, bool active) {
+                    const sf::Color edge = active ? BoardBrassBright : available ? BoardBrass : BoardBrassDim;
+                    drawCutPlate(bounds.position, bounds.size, 6.0f, BoardPlate, edge, active ? 2.0f : 1.2f);
+                    const float x = bounds.position.x + bounds.size.x * 0.5f;
+                    drawCenteredText(window, font, label, 11, {x, bounds.position.y + 15.0f},
+                                     available ? BoardParchment : BoardParchmentMuted);
+                    drawCenteredText(window, font, detail, 10, {x, bounds.position.y + 31.0f}, BoardBrassBright);
+                };
+                compactPile(drawPileBounds(), "DRAW " + std::to_string(game_data::DrawCardResourceCost),
+                            std::to_string(mine.drawPileCount) + " LEFT", canDraw, canDraw && isDrawPileAtPixel(currentPointer));
+                const bool canDiscard = playerCanDiscardThisTurn();
+                compactPile(discardPileBounds(), "DISCARD", !canDiscard ? "WAIT" : draggingHandCard ? "DROP" : "DRAG",
+                            canDiscard, canDiscard && draggingHandOverTrash);
+            }
+            else
+            {
+                drawDrawPile(mine.drawPileCount, canDraw, isDrawPileAtPixel(currentPointer), drawCaption);
+                drawDiscardTrashCan(playerCanDiscardThisTurn(), draggingHandCard, draggingHandOverTrash);
+            }
         }
 
-        const bool abilityAvailable = phase == game_data::Phase::Playing &&
+        const bool abilityAvailable = !storyResultAction && phase == game_data::Phase::Playing &&
             (sandboxMode || boardSnapshot.activePlayer == me) && selectedPiece &&
             pieceCanTakeGameAction(*selectedPiece) &&
             game_data::pieceAbilityAvailable(boardSnapshot, *selectedPiece);
 
-        const bool sacrificeAvailable = phase == game_data::Phase::Playing &&
+        const bool sacrificeAvailable = !storyResultAction && phase == game_data::Phase::Playing &&
             (sandboxMode || boardSnapshot.activePlayer == me) && selectedPiece &&
             pieceCanTakeGameAction(*selectedPiece) &&
             game_data::pieceAbilityAvailable(boardSnapshot, *selectedPiece, true);
@@ -3809,10 +4130,10 @@
                 sf::Color(13, 19, 20, 226),
                 withAlpha(BoardBrassDim, 220),
                 1.2f);
-            sf::Text caption(font, "OPPONENT'S HAND", 8);
-            caption.setLetterSpacing(1.2f);
-            caption.setFillColor(withAlpha(BoardParchmentMuted, 210));
-            caption.setPosition({GameActionButtonX + 12.0f, GameAbilityButtonY + 9.0f});
+            sf::Text caption(font, "OPPONENT'S HAND", 10);
+            caption.setLetterSpacing(1.15f);
+            caption.setFillColor(BoardParchmentMuted);
+            caption.setPosition({GameActionButtonX + 12.0f, GameAbilityButtonY + 6.0f});
             drawCrispText(window, caption);
             sf::Text count(
                 font,
@@ -3826,7 +4147,6 @@
             drawCrispText(window, count);
         }
 
-        const bool storyResultAction = drawStoryMode && storyStage != StoryStage::Objective;
         if ((phase == game_data::Phase::Playing &&
              (sandboxMode || boardSnapshot.activePlayer == me)) || storyResultAction)
         {
@@ -3987,8 +4307,10 @@
                 const StoryMission& mission =
                     storyMissions(storyCampaign)[static_cast<std::size_t>(storyMissionIndex)];
                 const std::string survivorNames = storyRequiredSurvivorNames(mission);
-                const sf::Vector2f goalPosition{GamePlayerBannerLeftX + 12.0f, 238.0f};
-                const sf::Vector2f goalSize{156.0f, 218.0f};
+                const sf::Vector2f goalPosition{GamePlayerBannerLeftX + 1.0f, 238.0f};
+                // The board widens toward the bottom. Keep the entire goal
+                // panel in the gutter, including its bevel and drop shadow.
+                const sf::Vector2f goalSize{BoardOriginX - 15.0f - goalPosition.x, 218.0f};
                 drawBeveledPlate(
                     window,
                     goalPosition,
@@ -4060,7 +4382,7 @@
                 }
                 else
                 {
-                    objectiveProgress = "OPEN OBJECTIVE - ACTIVE";
+                    objectiveProgress = "OPEN OBJECTIVE";
                 }
                 drawText(
                     window,
@@ -4077,7 +4399,7 @@
                         window,
                         font,
                         "MUST SURVIVE: " + survivorNames,
-                        9,
+                        10,
                         {goalPosition.x + 12.0f, objectiveY},
                         sf::Color(255, 214, 104),
                         goalSize.x - 24.0f,
@@ -4180,8 +4502,8 @@
                 if (static_cast<game_data::Phase>(boardSnapshot.phase) ==
                     game_data::Phase::HeroPlacement)
                 {
-                stepHeading = "PLACE YOUR HEROES";
-                stepBody =
+                    stepHeading = "PLACE YOUR HEROES";
+                    stepBody =
                         "Place all your Heroes in the lit home zone. Each needs empty squares. You have two minutes to place them all.";
                 }
                 else
@@ -4239,69 +4561,50 @@
             if (storyStage == StoryStage::Complete)
             {
                 stepHeading = "Mission Complete";
-                const std::string completionBody = storyMissionIndex + 1 <
+                stepBody = storyMissionIndex + 1 <
                         static_cast<int>(storyMissions(storyCampaign).size())
                     ? "The next mission is ready."
                     : "You reached the end of this campaign.";
-                stepBody = compactGameHud
-                    ? std::string(mission.title) + " complete. " + completionBody
-                    : completionBody;
                 stepAccent = sf::Color(146, 232, 166);
             }
             else if (storyStage == StoryStage::Failed)
             {
                 stepHeading = "Mission Failed";
-                const std::string failureBody = !boardSnapshot.status.empty()
+                stepBody = !boardSnapshot.status.empty()
                     ? boardSnapshot.status
                     : "Try again. Check the mission goal before your first move.";
-                stepBody = compactGameHud
-                    ? std::string(mission.title) + ": " + failureBody
-                    : failureBody;
                 stepAccent = sf::Color(233, 128, 106);
             }
+            if (storyResultAction && compactGameHud)
+                stepHeading += " - " + std::string(mission.title);
 
-            const bool leavesRoomForStoryHand = !boardSnapshot.hand.empty();
-            const bool preserveStoryPiles =
-                storyStage == StoryStage::Objective && storyMissionStep >= 0 &&
-                storyMissionStep < static_cast<int>(mission.script.size()) &&
-                mission.script[static_cast<std::size_t>(storyMissionStep)].kind ==
-                    StoryActionKind::DrawCard;
-            const bool singleStoryHandCard = boardSnapshot.hand.size() == 1;
-            const bool compactStoryPlaque =
-                leavesRoomForStoryHand && !singleStoryHandCard;
+            const bool correctionInPlaque = showCorrection && !correctionInRibbon;
+            if (correctionInPlaque) stepAccent = sf::Color(233, 128, 106);
+            const bool singleStoryHandCard = showHand && boardSnapshot.hand.size() == 1;
+            const bool compactStoryPlaque = showHand || preserveStoryPiles;
             const sf::Vector2f plaquePosition{
-                preserveStoryPiles
-                    ? HandStartX
-                    : leavesRoomForStoryHand
-                    ? (singleStoryHandCard
-                        ? HandStartX + HandCardWidth + 24.0f
-                        : 10.0f)
-                    : GameBottomLeftX,
+                preserveStoryPiles ? HandStartX
+                    : singleStoryHandCard ? HandStartX + HandCardWidth + 16.0f
+                                          : GameBottomLeftX,
                 GameBottomBarY + 4.0f};
+            const float plaqueRight = showHand && boardSnapshot.hand.size() > 1
+                ? HandStartX - 12.0f : GameActionButtonX - 12.0f;
             const sf::Vector2f plaqueSize{
-                preserveStoryPiles
-                    ? GameActionButtonX - HandStartX - 12.0f
-                    : leavesRoomForStoryHand
-                    ? (singleStoryHandCard
-                        ? GameActionButtonX - plaquePosition.x - 12.0f
-                        : 170.0f)
-                    : 560.0f,
-                GameBottomBarHeight - 10.0f};
+                plaqueRight - plaquePosition.x,
+                GameBottomBarHeight - (storyKeyboardNavigationActive ? 24.0f : 12.0f)};
             drawBeveledPlate(
                 window,
                 plaquePosition,
                 plaqueSize,
-                withAlpha(BoardPlate, 242),
+                correctionInPlaque ? sf::Color(43, 22, 21) : BoardPlate,
                 stepAccent,
                 true,
                 12.0f);
 
-            // The wide plaque uses a medallion. A multi-card hand leaves a
-            // narrow plaque, so it uses a small progress badge and gives the
-            // remaining width to readable instructions.
+            // Put the caption in the header. The medallion sits alongside
+            // the body, leaving enough room for the full caption inside the bevel.
             const sf::Vector2f medallion{
-                plaquePosition.x + (compactStoryPlaque ? 25.0f : 32.0f),
-                plaquePosition.y + plaqueSize.y * 0.5f};
+                plaquePosition.x + 32.0f, plaquePosition.y + plaqueSize.y * 0.5f + 10.0f};
             const std::string stepProgress = storyStage == StoryStage::Complete
                     ? std::string("OK")
                     : storyStage == StoryStage::Failed
@@ -4313,15 +4616,15 @@
                             : std::to_string(stepNumber) + "/" +
                                 std::to_string(std::max(1, totalGuidedSteps));
             const float storyBodyTextX =
-                plaquePosition.x + (compactStoryPlaque ? 12.0f : 62.0f);
+                plaquePosition.x + (compactStoryPlaque ? 10.0f : 62.0f);
             float storyHeadingTextX = storyBodyTextX;
             if (!compactStoryPlaque)
             {
                 drawEllipseOutline(
-                    window, medallion, 19.0f, 19.0f, 1.4f,
+                    window, medallion, 23.0f, 23.0f, 1.4f,
                     withAlpha(stepAccent, 150));
-                sf::CircleShape medallionFace(15.0f, 24);
-                medallionFace.setOrigin({15.0f, 15.0f});
+                sf::CircleShape medallionFace(19.0f, 32);
+                medallionFace.setOrigin({19.0f, 19.0f});
                 medallionFace.setPosition(medallion);
                 medallionFace.setFillColor(sf::Color(22, 30, 28, 246));
                 medallionFace.setOutlineThickness(1.6f);
@@ -4329,7 +4632,7 @@
                 window.draw(medallionFace);
                 sf::Text stepLabel(
                     font,
-                    storyStage == StoryStage::Objective
+                    correctionInPlaque ? std::string("TRY AGAIN") : storyStage == StoryStage::Objective
                         ? (openObjective
                             ? std::string("OPEN OBJECTIVE")
                             : currentStepRequiresPlayerInput
@@ -4338,28 +4641,20 @@
                                     ? std::string("AUTO PASS")
                                 : std::string("OPPONENT"))
                         : std::string("STATUS"),
-                    compactGameHud ? 12 : 11);
-                stepLabel.setFillColor(withAlpha(stepAccent, 230));
-                const float captionWidth =
-                    stepLabel.getLocalBounds().size.x + 14.0f;
-                storyHeadingTextX = std::max(
-                    storyHeadingTextX,
-                    medallion.x + captionWidth * 0.5f + 10.0f);
-                drawCutPlate(
-                    {medallion.x - captionWidth * 0.5f,
-                     plaquePosition.y + 5.0f},
-                    {captionWidth, 18.0f},
-                    4.0f,
-                    sf::Color(22, 30, 28, 255),
-                    sf::Color::Transparent,
-                    0.0f);
-                centerText(stepLabel, {medallion.x, plaquePosition.y + 14.0f});
+                    11);
+                stepLabel.setFillColor(stepAccent);
+                const float captionWidth = stepLabel.getLocalBounds().size.x + 14.0f;
+                const sf::Vector2f captionPosition = plaquePosition + sf::Vector2f{12.0f, 8.0f};
+                storyHeadingTextX = captionPosition.x + captionWidth + 10.0f;
+                drawCutPlate(captionPosition, {captionWidth, 18.0f}, 4.0f,
+                             sf::Color(32, 44, 44), sf::Color::Transparent, 0.0f);
+                centerText(stepLabel, {captionPosition.x + captionWidth * 0.5f, captionPosition.y + 9.0f});
                 drawCrispText(window, stepLabel);
                 unsigned int stepProgressSize =
                     storyStage == StoryStage::Objective ? 14u : 17u;
                 sf::Text stepText(font, stepProgress, stepProgressSize);
-                while (stepProgressSize > 9u &&
-                       stepText.getLocalBounds().size.x > 25.0f)
+                while (stepProgressSize > 10u &&
+                       stepText.getLocalBounds().size.x > 32.0f)
                 {
                     stepText.setCharacterSize(--stepProgressSize);
                 }
@@ -4370,9 +4665,9 @@
             else
             {
                 drawCutPlate(
-                    {plaquePosition.x + plaqueSize.x - 39.0f,
+                    {plaquePosition.x + plaqueSize.x - 47.0f,
                      plaquePosition.y + 7.0f},
-                    {29.0f, 17.0f},
+                    {37.0f, 17.0f},
                     4.0f,
                     sf::Color(22, 30, 28, 246),
                     withAlpha(stepAccent, 235),
@@ -4382,12 +4677,12 @@
                     font,
                     stepProgress,
                     10,
-                    {plaquePosition.x + plaqueSize.x - 24.5f,
+                    {plaquePosition.x + plaqueSize.x - 28.5f,
                      plaquePosition.y + 15.5f},
                     stepAccent);
             }
 
-            if (leavesRoomForStoryHand)
+            if (showHand)
             {
                 const auto storySquareName = [](int row, int column) {
                     if (!game_data::inBounds(row, column))
@@ -4443,9 +4738,9 @@
                             const auto& opponent = boardSnapshot.players[
                                 static_cast<std::size_t>((me == 1 ? 2 : 1) - 1)];
                             stepHeading = "WIN THE MATCH";
-                            stepBody = "Defeat all " +
+                            stepBody = "Defeat " +
                                 std::to_string(opponent.heroesAlive) +
-                                " enemy Heroes or outlast their 15:00 clock. Inspect: double-click a card/piece, or focus + I.";
+                                " enemy Heroes or outlast their clock. Double-click or use I to inspect.";
                         }
                     }
                     else
@@ -4497,99 +4792,86 @@
                         : "Defeat the marked enemy.";
                 }
             }
+            if (correctionInPlaque)
+            {
+                if (compactStoryPlaque) stepHeading = "TRY AGAIN";
+                stepBody = storyCorrection;
+            }
             const float bodyWidth = std::max(
                 40.0f,
-                plaquePosition.x + plaqueSize.x - 16.0f - storyBodyTextX);
+                plaqueRight - (compactStoryPlaque ? 10.0f : 16.0f) - storyBodyTextX);
             unsigned int headingSize = compactStoryPlaque ? 14u : 18u;
             sf::Text heading(font, stepHeading, headingSize);
             heading.setLetterSpacing(1.1f);
             const float headingWidth = std::max(
                 40.0f,
                 plaquePosition.x + plaqueSize.x -
-                    (compactStoryPlaque ? 52.0f : 16.0f) - storyHeadingTextX);
+                    (compactStoryPlaque ? 53.0f : 16.0f) - storyHeadingTextX);
             while (headingSize > 10u &&
                    heading.getLocalBounds().size.x > headingWidth)
             {
                 heading.setCharacterSize(--headingSize);
             }
             heading.setFillColor(BoardParchment);
-            heading.setPosition(
-                {storyHeadingTextX, plaquePosition.y + (compactStoryPlaque ? 8.0f : 12.0f)});
+            if (heading.getLocalBounds().size.x > headingWidth)
+            {
+                heading.setScale({headingWidth / heading.getLocalBounds().size.x, 1.0f});
+            }
+            centerText(heading, {storyHeadingTextX + heading.getGlobalBounds().size.x * 0.5f,
+                                 plaquePosition.y + (compactStoryPlaque ? 15.5f : 17.0f)});
             drawCrispText(window, heading);
-            unsigned int bodySize = compactStoryPlaque
-                ? (compactGameHud ? 13u : 11u)
-                : (compactGameHud ? 16u : 14u);
-            const float bodyY =
-                plaquePosition.y + (compactStoryPlaque ? 29.0f : 37.0f);
-            const float bodyHeight =
-                std::max(
-                    20.0f,
-                    plaquePosition.y + plaqueSize.y - 8.0f - bodyY);
-            float bodyLineGap = compactGameHud ? 1.0f : 3.0f;
-            auto wrappedBodyHeight = [&]() {
-                return static_cast<float>(wrapText(font, stepBody, bodySize, bodyWidth).size()) *
-                    (static_cast<float>(bodySize) + bodyLineGap);
+            unsigned int bodySize = compactGameHud ? 16u : 14u;
+            const float bodyY = plaquePosition.y + (compactStoryPlaque ? 26.0f : 28.0f);
+            const float bodyHeight = plaquePosition.y + plaqueSize.y - 6.0f - bodyY;
+            auto lines = wrapText(font, stepBody, bodySize, bodyWidth, TextWrap::Paragraph);
+            // Leave at least a pixel between lines even for the densest guided
+            // instructions. Use the spare height for leading on shorter steps.
+            const auto minimumHeight = [&]() {
+                return static_cast<float>(lines.size()) * (static_cast<float>(bodySize) + 1.0f);
             };
-            // Guided instructions are the primary task text. Keep a firm
-            // 13-point floor at the compact 800x600 layout; if authored copy
-            // cannot fit at that size, capture validation below must fail so
-            // the copy/layout is repaired instead of silently becoming tiny.
-            while (bodySize > 13u && wrappedBodyHeight() > bodyHeight)
+            while (bodySize > 13u && minimumHeight() > bodyHeight)
             {
-                --bodySize;
-                bodyLineGap = std::min(bodyLineGap, 1.0f);
+                lines = wrapText(font, stepBody, --bodySize, bodyWidth, TextWrap::Paragraph);
             }
-            if (captureRequest && compactGameHud &&
-                wrappedBodyHeight() > bodyHeight + 0.5f)
+            if (minimumHeight() > bodyHeight + 0.5f)
             {
-                failCaptureValidation(
-                    "Capture layout error: compact Story instruction exceeds its reserved text bounds.");
+                if (captureRequest)
+                {
+                    failCaptureValidation("Capture layout error: Story instruction exceeds its reserved text bounds.");
+                }
+                // An unusually long runtime failure message must not cover the keyboard hints.
+                lines.resize(static_cast<std::size_t>(bodyHeight / (static_cast<float>(bodySize) + 1.0f)));
+                if (!lines.empty())
+                {
+                    lines.back() = elideToWidth(font, lines.back() + "...", bodySize, bodyWidth);
+                }
             }
-            drawWrappedText(
-                window,
-                font,
-                stepBody,
-                bodySize,
-                {storyBodyTextX, bodyY},
-                withAlpha(BoardParchmentMuted, 240),
-                bodyWidth,
-                bodyLineGap);
-
-            if (!storyCorrection.empty() && storyStage == StoryStage::Objective)
+            const float linePitch = lines.size() > 1
+                ? std::min(static_cast<float>(bodySize) + 3.0f,
+                           (bodyHeight - bodySize) / static_cast<float>(lines.size() - 1))
+                : 0.0f;
+            for (std::size_t i = 0; i < lines.size(); ++i)
             {
-                const sf::Vector2f correctionPosition{
-                    GameBottomLeftX, GameBottomBarY - (compactGameHud ? 60.0f : 46.0f)};
-                const sf::Vector2f correctionSize{
-                    560.0f, compactGameHud ? 54.0f : 40.0f};
-                drawBeveledPlate(
-                    window,
-                    correctionPosition,
-                    correctionSize,
-                    sf::Color(54, 24, 22, 248),
-                    sf::Color(233, 128, 106),
-                    true,
-                    8.0f);
-                drawWrappedText(
-                    window,
-                    font,
-                    "TRY AGAIN: " + storyCorrection,
-                    compactGameHud ? 16 : 12,
-                    correctionPosition + sf::Vector2f(12.0f, 9.0f),
-                    sf::Color(255, 224, 210),
-                    correctionSize.x - 24.0f,
-                    compactGameHud ? 1.0f : 2.0f);
+                drawText(window, font, lines[i], bodySize,
+                         {storyBodyTextX, bodyY + linePitch * static_cast<float>(i)},
+                         correctionInPlaque ? sf::Color(255, 224, 210) : withAlpha(BoardParchmentMuted, 240));
             }
         }
 
         // ---- Hand -------------------------------------------------------------
-        if (!drawStoryMode || !boardSnapshot.hand.empty())
+        if (!drawStoryMode || showHand)
         {
             clampListOffset(gameHandOffset, boardSnapshot.hand.size(), VisibleGameHandCards);
             const std::size_t lastHandCard =
                 std::min(boardSnapshot.hand.size(), gameHandOffset + VisibleGameHandCards);
             const std::size_t visibleHandCards = lastHandCard - gameHandOffset;
-            const std::optional<std::size_t> hoveredHandCard =
+            std::optional<std::size_t> hoveredHandCard =
                 gameDragActive ? std::nullopt : handCardAtPixel(currentPointer);
+            if (!gameDragActive && drawStoryMode && storyKeyboardNavigationActive &&
+                storyGameKeyboardFocus == StoryGameKeyboardFocus::Hand)
+            {
+                hoveredHandCard = storyKeyboardHandIndex;
+            }
             const auto drawHandCard = [&](std::size_t i, bool hovered) {
                 const std::size_t visibleIndex = i - gameHandOffset;
                 const float x = gameHandCardX(visibleIndex, visibleHandCards);
@@ -4651,15 +4933,17 @@
                         window, {centerX - reach, arrowY + 7.0f}, {centerX + reach, arrowY}, 2.2f,
                         accent);
                 };
+                const float overflowX = handRight + (stackedStoryPiles() ? 12.0f : 30.0f);
                 drawChevron(HandStartX - 8.0f, true, gameHandOffset > 0);
-                drawChevron(handRight + 8.0f, false, lastHandCard < boardSnapshot.hand.size());
+                drawChevron(overflowX, false, lastHandCard < boardSnapshot.hand.size());
 
                 const std::size_t hidden = boardSnapshot.hand.size() - (lastHandCard - gameHandOffset);
                 if (hidden > 0)
                 {
-                    sf::Text more(font, std::to_string(hidden) + " MORE", 10);
+                    sf::Text more(font, stackedStoryPiles() ? "+" + std::to_string(hidden)
+                                                         : std::to_string(hidden) + " MORE", 10);
                     more.setFillColor(withAlpha(BoardParchmentMuted, 226));
-                    centerText(more, {handRight + 8.0f, arrowY + 18.0f});
+                    centerText(more, {overflowX, arrowY + 18.0f});
                     drawCrispText(window, more);
                 }
             }
@@ -4824,9 +5108,7 @@
 
         if (drawStoryMode)
         {
-            if (boardSnapshot.foresightChoices.empty() &&
-                boardSnapshot.raiseUndeadChoices.empty() && !boardSnapshot.swapChoicePending)
-
+            if (storyResultAction || pendingCardChoices().empty())
             {
                 drawPiecePopup();
             }
@@ -4854,8 +5136,34 @@
             // banding rings, so this stacks many faint layers instead.
             drawSoftEllipse(window, {400.0f, 262.0f}, 108.0f, 96.0f, withAlpha(accent, 34), 16);
 
-            const sf::Vector2f panelPosition{252.0f, 186.0f};
-            const sf::Vector2f panelSize{296.0f, 176.0f};
+            // The campaign already has its own result and return prompt.
+            // Coin totals fit the value column. Status messages need the full
+            // width, including any explanation sent with a failed result.
+            std::string reward = conquestBattleMode ? std::string{} : gameRewardText;
+            static constexpr std::string_view RewardPrefix = "Reward:";
+            if (reward.starts_with(RewardPrefix))
+            {
+                reward.erase(0, RewardPrefix.size());
+                reward.erase(0, reward.find_first_not_of(' '));
+            }
+            const bool failure = gameResultReceived && !gameResultSuccess;
+            const float panelWidth = failure && !reward.empty() ? 380.0f : 296.0f;
+            const float messageWidth = panelWidth - 52.0f;
+            std::vector<std::string> rewardLines;
+            if (reward.find('\n') != std::string::npos ||
+                sf::Text(font, reward, 16).getLocalBounds().size.x > 150.0f)
+            {
+                rewardLines = wrapText(font, reward, 14, messageWidth);
+                if (rewardLines.size() > 4)
+                {
+                    rewardLines.resize(4);
+                    rewardLines.back() += "...";
+                }
+            }
+            const float extraHeight = rewardLines.empty()
+                ? 0.0f : 18.0f * static_cast<float>(rewardLines.size() - 1);
+            const sf::Vector2f panelPosition{400.0f - panelWidth * 0.5f, 186.0f};
+            const sf::Vector2f panelSize{panelWidth, 176.0f + extraHeight};
             drawPanel(window, panelPosition, panelSize);
 
             // Header plate straddles the panel's top edge and carries the result color.
@@ -4890,10 +5198,10 @@
                                            const std::string& caption,
                                            const std::string& value,
                                            sf::Color valueColor) {
-                sf::Text captionText(font, caption, 9);
+                sf::Text captionText(font, caption, 11);
                 captionText.setLetterSpacing(1.2f);
-                captionText.setFillColor(withAlpha(BoardParchmentMuted, 208));
-                captionText.setPosition({panelPosition.x + 26.0f, y});
+                captionText.setFillColor(BoardParchmentMuted);
+                captionText.setPosition({panelPosition.x + 26.0f, y - 2.0f});
                 drawCrispText(window, captionText);
 
                 sf::Text valueText(font, value, 16);
@@ -4905,14 +5213,15 @@
                 drawCrispText(window, valueText);
             };
 
+            const float resultY = reward.empty() ? 266.0f : 254.0f;
             if (conquestBattleMode)
             {
-                drawResultRow(254.0f, "CAMPAIGN", "Result recorded", BoardParchment);
+                drawResultRow(resultY, "CAMPAIGN", "Battle resolved", BoardParchment);
             }
             else if (gameResultReceived && gameResultSuccess)
             {
                 drawResultRow(
-                    254.0f,
+                    resultY,
                     "RATING",
                     std::string(gameRatingChange >= 0 ? "+" : "") + std::to_string(gameRatingChange),
                     gameRatingChange >= 0 ? sf::Color(146, 232, 166) : sf::Color(233, 128, 106));
@@ -4920,30 +5229,27 @@
             else
             {
                 drawResultRow(
-                    254.0f,
+                    resultY,
                     "RATING",
                     gameResultReceived ? "Unavailable" : "Pending...",
                     withAlpha(BoardParchmentMuted, 226));
             }
-            if (!gameRewardText.empty())
+            if (!rewardLines.empty())
             {
-                // The reward string often already carries its own "Reward:"
-                // prefix, which would repeat the caption beside it.
-                std::string rewardValue = gameRewardText;
-                static constexpr std::string_view RewardPrefix = "Reward:";
-                if (rewardValue.compare(0, RewardPrefix.size(), RewardPrefix) == 0)
+                float y = 288.0f;
+                for (const auto& line : rewardLines)
                 {
-                    rewardValue.erase(0, RewardPrefix.size());
-                    while (!rewardValue.empty() && rewardValue.front() == ' ')
-                    {
-                        rewardValue.erase(0, 1);
-                    }
+                    drawCenteredText(window, font, elideToWidth(font, line, 14, messageWidth),
+                        14, {400.0f, y}, failure ? palette::DangerBright : BoardBrassBright);
+                    y += 18.0f;
                 }
-                drawResultRow(
-                    282.0f, "REWARD", elideToWidth(font, rewardValue, 16, 150.0f), BoardBrassBright);
+            }
+            else if (!reward.empty())
+            {
+                drawResultRow(282.0f, "REWARD", reward, BoardBrassBright);
             }
 
-            drawSeparatorRule(window, {310.0f, 312.0f}, 180.0f);
+            drawSeparatorRule(window, {310.0f, 312.0f + extraHeight}, 180.0f);
 
             const std::string returnAction = conquestBattleMode
                 ? "Press Map to return to the campaign."
@@ -4952,7 +5258,7 @@
                     : "Press Resign to return.");
             sf::Text hintLine(font, returnAction, 12);
             hintLine.setFillColor(withAlpha(BoardParchmentMuted, 200));
-            centerText(hintLine, {400.0f, 336.0f});
+            centerText(hintLine, {400.0f, 336.0f + extraHeight});
             drawCrispText(window, hintLine);
 
             // Keep the exit action bright above the dimmed battlefield.

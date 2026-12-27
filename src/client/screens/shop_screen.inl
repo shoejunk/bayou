@@ -2,6 +2,12 @@
         drawScreenHeader(collectionUi, "Shop", signedInLabel(), playerCoins, 176.0f);
         shopBackButton.draw(window);
 
+        if (pendingShopLoad)
+        {
+            drawCollectionLoading();
+            return;
+        }
+
         constexpr float ShopPanelX = 96.0f;
         constexpr float ShopPanelY = 94.0f;
         constexpr float ShopPanelWidth = 608.0f;
@@ -9,15 +15,7 @@
         drawPanel(window, {ShopPanelX, ShopPanelY}, {ShopPanelWidth, ShopPanelHeight});
 
         const sf::Vector2f center{400.0f, 286.0f};
-        if (pendingShopLoad)
-        {
-            drawEmptyState(
-                collectionUi,
-                {{ShopPanelX + 20.0f, ShopPanelY + 40.0f}, {ShopPanelWidth - 40.0f, ShopPanelHeight - 80.0f}},
-                "Opening the Shop",
-                "Fetching today's stock from the card server.");
-        }
-        else if (revealedCardTitle)
+        if (revealedCardTitle)
         {
             const float t = animationTime - revealStartedAt;
             const card_data::Card* card = cardInAllLibraryByTitle(*revealedCardTitle);
@@ -41,41 +39,62 @@
             heading.setFillColor(rarity);
             drawCrispText(window, heading);
 
+            // Use the inspector's card dimensions so spells have room for their rules.
+            const sf::FloatRect face{
+                {center.x - CardPopupFaceWidth * 0.5f, ShopPanelY + 52.0f},
+                {CardPopupFaceWidth, CardPopupFaceHeight}};
             if (card)
             {
                 drawCardFace(
                     collectionUi,
-                    {{318.0f, ShopPanelY + 52.0f}, {164.0f, 232.0f}},
+                    face,
                     *card,
                     cardRarityLabel(*card),
                     rarity,
                     std::string());
                 drawRarityRibbon(
                     collectionUi,
-                    {{312.0f, ShopPanelY + 296.0f}, {176.0f, 30.0f}},
+                    {{face.position.x - 6.0f, face.position.y + face.size.y + 12.0f},
+                     {face.size.x + 12.0f, 30.0f}},
                     cardRarityLabel(*card),
                     rarity);
-                drawText(
-                    window,
-                    font,
-                    "Added to your collection",
-                    12,
-                    {312.0f, ShopPanelY + 334.0f},
-                    palette::MutedDim,
-                    176.0f);
             }
             else
             {
                 drawBeveledPlate(
                     window,
-                    {318.0f, ShopPanelY + 52.0f},
-                    {164.0f, 232.0f},
+                    face.position,
+                    face.size,
                     sf::Color(18, 23, 23, 244),
                     palette::BrassBright,
                     true,
                     12.0f);
-                drawText(window, font, *revealedCardTitle, 20, {330.0f, ShopPanelY + 160.0f},
-                         palette::Ink, 140.0f);
+                // The receipt can arrive before the matching catalogue entry.
+                // Use the full card face for its name instead of a single clipped line.
+                auto& faceFont = displayFontOr(font);
+                const float nameWidth = face.size.x - 32.0f;
+                unsigned int nameSize = 20;
+                auto lines = wrapText(faceFont, *revealedCardTitle, nameSize, nameWidth);
+                while (nameSize > 14 && (lines.size() > 5 ||
+                    std::any_of(lines.begin(), lines.end(), [&](const auto& line) {
+                        return sf::Text(faceFont, line, nameSize).getLocalBounds().size.x > nameWidth;
+                    })))
+                {
+                    lines = wrapText(faceFont, *revealedCardTitle, --nameSize, nameWidth);
+                }
+                if (lines.size() > 8)
+                {
+                    lines.resize(8);
+                    lines.back() += "...";
+                }
+                const float pitch = static_cast<float>(nameSize) + 5.0f;
+                float y = face.position.y + (face.size.y - (static_cast<float>(lines.size()) - 1.0f) * pitch) * 0.5f;
+                for (const auto& line : lines)
+                {
+                    drawCenteredText(window, faceFont, elideToWidth(faceFont, line, nameSize, nameWidth),
+                                     nameSize, {400.0f, y}, palette::Ink);
+                    y += pitch;
+                }
             }
         }
         else
@@ -174,7 +193,7 @@
                 refreshShopButton.draw(window);
             }
             shopStarterDecksButton.draw(window);
-            if (playerCoins >= CardPackPrice && !pendingShopLoad)
+            if (playerCoins >= CardPackPrice)
             {
                 buyCardButton.draw(window);
             }
@@ -184,9 +203,8 @@
                     collectionUi,
                     buyCardButton.shape.getPosition(),
                     buyCardButton.shape.getSize(),
-                    pendingShopLoad ? "Buy Card" : "Not Enough Coins");
+                    "Not Enough Coins");
             }
         }
-        setMessageY(messageText, 562.0f);
-        drawCrispText(window, messageText);
+        drawMenuNotice();
     };

@@ -41,6 +41,7 @@ import network;
 // these helpers. Internal-linkage entities are not visible there.
 using bayou::client::lowerKey;
 using bayou::client::trim;
+using bayou::client::elideToWidth;
 using bayou::client::cardCostLabel;
 using bayou::client::cardLibraryMeta;
 using bayou::client::cardRarityColor;
@@ -53,8 +54,6 @@ using bayou::client::card_editor_assets::setAssetRoot;
 
 constexpr float EditorWidth = 1280.0f;
 constexpr float EditorHeight = 760.0f;
-constexpr float EditorViewWidth = EditorHeight * (16.0f / 9.0f);
-constexpr float EditorViewLeft = (EditorWidth - EditorViewWidth) * 0.5f;
 constexpr float ListPanelX = 24.0f;
 constexpr float ListPanelY = 100.0f;
 constexpr float ListPanelWidth = 276.0f;
@@ -76,11 +75,17 @@ constexpr std::size_t VisibleTargetFilterRows = 10;
 // pixels keeps the metadata wholly inside its row instead of colliding with
 // the next separator or the owning field.
 constexpr float ActionDropdownRowHeight = 42.0f;
+// Single-line kinds fit the whole list between the Kind and Push rows.
+constexpr float ActionKindDropdownRowHeight = 36.0f;
 constexpr std::size_t VisibleRarityDropdownRows = 6;
-constexpr float RarityDropdownRowHeight = 32.0f;
-constexpr float TargetFilterTop = 224.0f;
+// Leave space for the active field's outline whether the list opens above
+// or below it. Six rarity rows still cover the same set of form controls.
+constexpr float ArrayDropdownGap = 8.0f;
+constexpr float ActionReferenceHeadingHeight = 23.0f;
+constexpr float RarityDropdownRowHeight = 33.0f;
+constexpr float TargetFilterTop = 244.0f;
 constexpr float TargetFilterRowHeight = 36.0f;
-constexpr float InfestFieldTop = 636.0f;
+constexpr float InfestFieldTop = 650.0f;
 
 constexpr std::array<const char*, 6> CardRarityOptions = {
     "common", "uncommon", "rare", "legendary", "token", "starter"};
@@ -135,27 +140,6 @@ void drawText(sf::RenderWindow& window, sf::Font& font, const std::string& value
     text.setFillColor(color);
     text.setPosition(position);
     bayou::client::drawCrispText(window, text);
-}
-
-std::string elideToWidth(sf::Font& font, const std::string& value, unsigned int size, float maxWidth)
-{
-    sf::Text text(font, value, size);
-    if (text.getLocalBounds().size.x <= maxWidth)
-    {
-        return value;
-    }
-
-    std::string display = value;
-    while (!display.empty())
-    {
-        display.pop_back();
-        text.setString(display + "...");
-        if (text.getLocalBounds().size.x <= maxWidth)
-        {
-            return display + "...";
-        }
-    }
-    return "...";
 }
 
 std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsigned int size, float maxWidth)
@@ -256,7 +240,7 @@ void drawWorkspaceHeader(
     const std::string& context)
 {
     const sf::Vector2f headerPosition = panelPosition + sf::Vector2f(9.0f, 8.0f);
-    const sf::Vector2f headerSize = {panelWidth - 18.0f, 44.0f};
+    const sf::Vector2f headerSize = {panelWidth - 18.0f, 32.0f};
     bayou::client::drawMaterialPlate(
         window,
         headerPosition,
@@ -274,18 +258,18 @@ void drawWorkspaceHeader(
             .focusKeyline = false,
             .focusPhase = 0.0f});
 
-    sf::RectangleShape violetKey({3.0f, 24.0f});
-    violetKey.setPosition(headerPosition + sf::Vector2f(10.0f, 10.0f));
+    sf::RectangleShape violetKey({3.0f, 20.0f});
+    violetKey.setPosition(headerPosition + sf::Vector2f(10.0f, 6.0f));
     violetKey.setFillColor(VioletBright);
     window.draw(violetKey);
-    drawText(window, font, title, 24, headerPosition + sf::Vector2f(22.0f, 8.0f), Ink);
+    drawText(window, font, title, 20, headerPosition + sf::Vector2f(22.0f, 3.0f), Ink);
 
     if (!context.empty())
     {
-        sf::Text contextText(font, elideToWidth(font, context, 13, panelWidth * 0.46f), 13);
+        sf::Text contextText(font, elideToWidth(font, context, 14, panelWidth * 0.46f), 14);
         contextText.setFillColor(Muted);
         const float right = headerPosition.x + headerSize.x - 14.0f;
-        contextText.setPosition({right - contextText.getLocalBounds().size.x, headerPosition.y + 15.0f});
+        contextText.setPosition({right - contextText.getLocalBounds().size.x, headerPosition.y + 8.0f});
         bayou::client::drawCrispText(window, contextText);
     }
 }
@@ -294,14 +278,10 @@ void drawFieldCaption(
     sf::RenderWindow& window,
     sf::Font& font,
     const std::string& label,
-    sf::Vector2f position,
-    float width = 150.0f)
+    const InputBox& field)
 {
-    sf::RectangleShape backing({width, 16.0f});
-    backing.setPosition(position + sf::Vector2f(-2.0f, -1.0f));
-    backing.setFillColor(Panel);
-    window.draw(backing);
-    drawText(window, font, label, 12, position, Accent);
+    drawText(window, font, label, 14,
+        field.bounds().position + sf::Vector2f(2.0f, -22.0f), Accent);
 }
 
 enum class EditorButtonRole
@@ -531,7 +511,7 @@ public:
         // drawTitlePlaque widens itself to its label and adds authored thorn
         // finials past both ends, so the left-anchored editor plaque needs a
         // little extra clearance before the first tab.
-        , editorTabs({EditorTabX, 14.0f}, {EditorTabWidth, 44.0f}, {"Cards", "Actions", "Abilities", "Board Markers"}, screenFont)
+        , editorTabs({EditorTabX, 14.0f}, {EditorTabWidth, 44.0f}, {"Cards", "Actions", "Abilities", "Board\nMarkers"}, screenFont)
     {
         setAssetRoot(std::move(assetRoot));
         buildControls();
@@ -591,13 +571,19 @@ public:
             return;
         }
 
-        if (key=="card-editor-board-markers")
+        if (key == "card-editor-board-markers" || key == "card-editor-board-markers-delete")
         {
-            markerEditor.capture(); editorMode=EditorMode::BoardMarkers; editorTabs.setActive(3); return;
+            markerEditor.capture(key == "card-editor-board-markers-delete");
+            editorMode = EditorMode::BoardMarkers;
+            editorTabs.setActive(3);
+            return;
         }
-        if (key=="card-editor-abilities")
+        if (key.starts_with("card-editor-abilities"))
         {
-            abilityEditor.capture();editorMode=EditorMode::Abilities;editorTabs.setActive(2);return;
+            abilityEditor.capture(key);
+            editorMode = EditorMode::Abilities;
+            editorTabs.setActive(2);
+            return;
         }
 
         const bool populatedCardState =
@@ -1049,7 +1035,7 @@ public:
         layoutArrayControls();
         const sf::View previousView = window.getView();
         window.setView(makeEditorView(window));
-        const sf::Vector2f mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
+        const sf::Vector2f mouse = bayou::client::uiPointerPosition(window);
         window.setView(previousView);
 
         backButton.update(mouse);
@@ -1299,6 +1285,9 @@ private:
     static constexpr float ArrayViewportTop = 372.0f;
     static constexpr float ArrayViewportBottom = 676.0f;
     static constexpr float ArrayViewportHeight = ArrayViewportBottom - ArrayViewportTop;
+    static constexpr float ArrayRowHeight = 32.0f;
+    static constexpr float ArrayFramePadding = 8.0f;
+    static constexpr float ArrayTrackX = EditorPanelX + EditorPanelWidth - 14.0f;
 
     sf::Font& font;
     CardEditorEndpoint endpoint;
@@ -1323,7 +1312,13 @@ private:
     std::size_t focusIndex = 0;
     float editorScroll = 0.0f;
     float editorContentHeight = 0.0f;
-    std::vector<std::pair<std::string, sf::Vector2f>> arraySectionLabels;
+    struct ArraySectionLabel
+    {
+        std::string label;
+        sf::Vector2f position;
+        float ruleEnd = 756.0f;
+    };
+    std::vector<ArraySectionLabel> arraySectionLabels;
     sf::Texture previewTexture;
     bool hasPreviewImage = false;
     std::string previewMessage = "Enter an asset path";
@@ -1451,7 +1446,9 @@ private:
         if (windowSize.x > 0 && windowSize.y > 0)
         {
             const float windowAspect = static_cast<float>(windowSize.x) / static_cast<float>(windowSize.y);
-            const float editorAspect = EditorViewWidth / EditorHeight;
+            // Fit the authored editor itself. Empty side gutters cost text
+            // resolution on narrow windows and mislead the header ornament fit.
+            const float editorAspect = EditorWidth / EditorHeight;
             if (windowAspect > editorAspect)
             {
                 viewport.size.x = editorAspect / windowAspect;
@@ -1464,7 +1461,7 @@ private:
             }
         }
 
-        sf::View view(sf::FloatRect({EditorViewLeft, 0.0f}, {EditorViewWidth, EditorHeight}));
+        sf::View view(sf::FloatRect({0.0f, 0.0f}, {EditorWidth, EditorHeight}));
         view.setViewport(viewport);
         return view;
     }
@@ -1829,18 +1826,19 @@ private:
         addStringButton = EditorButton(font, "+", {778.0f, 372.0f}, {32.0f, 28.0f}, AccentDark);
         addListButton = EditorButton(font, "+", {778.0f, 372.0f}, {32.0f, 28.0f}, AccentDark);
         addActionRefButton = EditorButton(font, "+", {778.0f, 372.0f}, {32.0f, 28.0f}, AccentDark);
-        addActionTargetFilterButton = EditorButton(font, "+", {1184.0f, 164.0f}, {32.0f, 28.0f}, AccentDark);
+        addActionTargetFilterButton = EditorButton(font, "+", {1184.0f, 160.0f}, {32.0f, 28.0f}, AccentDark);
         saveChangesButton = EditorButton(font, "Save", {414.0f, 412.0f}, {136.0f, 42.0f}, AccentDark);
         discardChangesButton = EditorButton(font, "Discard", {572.0f, 412.0f}, {136.0f, 42.0f}, Warn);
         keepEditingButton = EditorButton(font, "Keep Editing", {730.0f, 412.0f}, {154.0f, 42.0f}, sf::Color(28, 39, 44));
-        titleField = InputBox(font, "Title", {340.0f, 168.0f}, {470.0f, 42.0f});
-        imageField = InputBox(font, "Image Path", {340.0f, 238.0f}, {470.0f, 42.0f});
-        typeField = InputBox(font, "Type", {340.0f, 308.0f}, {470.0f, 42.0f});
-        cardSearchField = InputBox(font, "Search", {42.0f, 164.0f}, {230.0f, 36.0f});
+        // These fields have their own captions. Leave the built-in labels empty.
+        titleField = InputBox(font, "", {340.0f, 168.0f}, {470.0f, 38.0f});
+        imageField = InputBox(font, "", {340.0f, 238.0f}, {470.0f, 38.0f});
+        typeField = InputBox(font, "", {340.0f, 308.0f}, {470.0f, 38.0f});
+        cardSearchField = InputBox(font, "", {42.0f, 166.0f}, {230.0f, 36.0f});
         cardSearchField.setPlaceholder("Filter by title");
-        actionSearchField = InputBox(font, "Search", {42.0f, 164.0f}, {230.0f, 36.0f});
+        actionSearchField = InputBox(font, "", {42.0f, 166.0f}, {230.0f, 36.0f});
         actionSearchField.setPlaceholder("Filter by title");
-        actionNameField = InputBox(font, "Name", {340.0f, 168.0f}, {470.0f, 42.0f});
+        actionNameField = InputBox(font, "", {340.0f, 166.0f}, {470.0f, 34.0f});
         actionStateField = makeCompactField("0", {210.0f, 32.0f});
         actionNextStateField = makeCompactField("0", {210.0f, 32.0f});
         actionKindField = makeCompactField("slide", {210.0f, 32.0f});
@@ -1855,7 +1853,7 @@ private:
         actionRootedField = makeCompactField("0", {100.0f, 32.0f});
         actionCanMoveField = makeCompactField("1", {140.0f, 32.0f});
         actionCanAttackField = makeCompactField("0", {210.0f, 32.0f});
-        actionPassThroughField = makeCompactField("0", {210.0f, 32.0f});
+        actionPassThroughField = makeCompactField("0", {140.0f, 32.0f});
         actionLineOfSightField = makeCompactField("0", {210.0f, 32.0f});
         actionStatusTurnsField = makeCompactField("0", {110.0f, 32.0f});
         actionSlowField = makeCompactField("0", {100.0f, 32.0f});
@@ -1899,7 +1897,8 @@ private:
 
     InputBox makeActionReferenceField(const std::string& value)
     {
-        InputBox field = makeCompactField(value, {210.0f, 32.0f});
+        // Leave room for the outline, link and remove controls on the same row.
+        InputBox field = makeCompactField(value, {202.0f, ArrayRowHeight});
         field.setRightContentInset(28.0f);
         return field;
     }
@@ -2176,12 +2175,16 @@ private:
         const std::size_t desiredRows = std::max<std::size_t>(
             1,
             std::min<std::size_t>(VisibleActionDropdownRows, matches.size()));
+        // The first reference has a column heading immediately above it.
+        // Keep the whole heading visible when the menu has to open upwards.
+        const float aboveGap = ArrayDropdownGap +
+            (*openActionDropdownIndex == 0 ? ActionReferenceHeadingHeight : 0.0f);
         const float belowSpace = std::max(
             0.0f,
-            ArrayViewportBottom - (fieldBounds.position.y + fieldBounds.size.y + 2.0f));
+            ArrayViewportBottom - (fieldBounds.position.y + fieldBounds.size.y + ArrayDropdownGap));
         const float aboveSpace = std::max(
             0.0f,
-            fieldBounds.position.y - ArrayViewportTop - 2.0f);
+            fieldBounds.position.y - ArrayViewportTop - aboveGap);
         const std::size_t belowRows = static_cast<std::size_t>(belowSpace / ActionDropdownRowHeight);
         const std::size_t aboveRows = static_cast<std::size_t>(aboveSpace / ActionDropdownRowHeight);
         const bool placeBelow = belowRows >= desiredRows || belowRows >= aboveRows;
@@ -2199,8 +2202,8 @@ private:
         layout.firstRow = std::min(actionDropdownOffset, maximumOffset);
         const float height = static_cast<float>(layout.visibleRows) * ActionDropdownRowHeight;
         const float y = placeBelow
-            ? fieldBounds.position.y + fieldBounds.size.y + 2.0f
-            : fieldBounds.position.y - height - 2.0f;
+            ? fieldBounds.position.y + fieldBounds.size.y + ArrayDropdownGap
+            : fieldBounds.position.y - height - aboveGap;
         layout.bounds = sf::FloatRect({fieldBounds.position.x, y}, {fieldBounds.size.x, height});
         return layout;
     }
@@ -2335,18 +2338,17 @@ private:
         }
 
         const sf::FloatRect fieldBounds = actionKindField.bounds();
-        const std::size_t desiredRows = std::min<std::size_t>(
-            VisibleActionDropdownRows, ActionKindOptions.size());
+        const std::size_t desiredRows = ActionKindOptions.size();
         const float dropdownTop = EditorPanelY + 52.0f;
-        const float dropdownBottom = EditorPanelY + PanelHeight - 8.0f;
+        const float dropdownBottom = EditorPanelY + PanelHeight - 68.0f;
         const float belowSpace = std::max(
             0.0f,
             dropdownBottom - (fieldBounds.position.y + fieldBounds.size.y + 2.0f));
         const float aboveSpace = std::max(
             0.0f,
             fieldBounds.position.y - dropdownTop - 2.0f);
-        const std::size_t belowRows = static_cast<std::size_t>(belowSpace / ActionDropdownRowHeight);
-        const std::size_t aboveRows = static_cast<std::size_t>(aboveSpace / ActionDropdownRowHeight);
+        const std::size_t belowRows = static_cast<std::size_t>(belowSpace / ActionKindDropdownRowHeight);
+        const std::size_t aboveRows = static_cast<std::size_t>(aboveSpace / ActionKindDropdownRowHeight);
         const bool placeBelow = belowRows >= desiredRows || belowRows >= aboveRows;
         const std::size_t availableRows = placeBelow ? belowRows : aboveRows;
         if (availableRows == 0)
@@ -2360,11 +2362,15 @@ private:
             ? ActionKindOptions.size() - layout.visibleRows
             : 0;
         layout.firstRow = std::min(actionKindDropdownOffset, maximumOffset);
-        const float height = static_cast<float>(layout.visibleRows) * ActionDropdownRowHeight;
+        const float height = static_cast<float>(layout.visibleRows) * ActionKindDropdownRowHeight;
         const float y = placeBelow
             ? fieldBounds.position.y + fieldBounds.size.y + 2.0f
             : fieldBounds.position.y - height - 2.0f;
-        layout.bounds = sf::FloatRect({fieldBounds.position.x, y}, {fieldBounds.size.x, height});
+        // The groups of two switches are wider than the field above them.
+        // Cover the whole left column so half a switch never shows through.
+        const float width = std::max(fieldBounds.size.x,
+            actionPatternField.bounds().position.x - fieldBounds.position.x - 5.0f);
+        layout.bounds = sf::FloatRect({fieldBounds.position.x, y}, {width, height});
         return layout;
     }
 
@@ -2451,7 +2457,7 @@ private:
             return std::nullopt;
         }
         const std::size_t row = static_cast<std::size_t>(
-            (mouse.y - layout->bounds.position.y) / ActionDropdownRowHeight);
+            (mouse.y - layout->bounds.position.y) / ActionKindDropdownRowHeight);
         const std::size_t optionIndex = layout->firstRow + row;
         if (row >= layout->visibleRows || optionIndex >= ActionKindOptions.size())
         {
@@ -2476,10 +2482,10 @@ private:
             VisibleRarityDropdownRows, CardRarityOptions.size());
         const float belowSpace = std::max(
             0.0f,
-            ArrayViewportBottom - (fieldBounds.position.y + fieldBounds.size.y + 2.0f));
+            ArrayViewportBottom - (fieldBounds.position.y + fieldBounds.size.y + ArrayDropdownGap));
         const float aboveSpace = std::max(
             0.0f,
-            fieldBounds.position.y - ArrayViewportTop - 2.0f);
+            fieldBounds.position.y - ArrayViewportTop - ArrayDropdownGap);
         const std::size_t belowRows = static_cast<std::size_t>(belowSpace / RarityDropdownRowHeight);
         const std::size_t aboveRows = static_cast<std::size_t>(aboveSpace / RarityDropdownRowHeight);
         const bool placeBelow = belowRows >= desiredRows || belowRows >= aboveRows;
@@ -2497,8 +2503,8 @@ private:
         layout.firstRow = std::min(rarityDropdownOffset, maximumOffset);
         const float height = static_cast<float>(layout.visibleRows) * RarityDropdownRowHeight;
         const float y = placeBelow
-            ? fieldBounds.position.y + fieldBounds.size.y + 2.0f
-            : fieldBounds.position.y - height - 2.0f;
+            ? fieldBounds.position.y + fieldBounds.size.y + ArrayDropdownGap
+            : fieldBounds.position.y - height - ArrayDropdownGap;
         layout.bounds = sf::FloatRect({fieldBounds.position.x, y}, {fieldBounds.size.x, height});
         return layout;
     }
@@ -2603,9 +2609,10 @@ private:
     sf::FloatRect actionLinkButtonBounds(std::size_t referenceIndex) const
     {
         const sf::FloatRect fieldBounds = actionRefFields[referenceIndex].bounds();
+        constexpr sf::Vector2f size{32.0f, 28.0f};
         return sf::FloatRect(
-            {fieldBounds.position.x + fieldBounds.size.x + 6.0f, fieldBounds.position.y + 2.0f},
-            {32.0f, 28.0f});
+            {fieldBounds.position.x + fieldBounds.size.x + 9.0f, fieldBounds.getCenter().y - size.y * 0.5f},
+            size);
     }
 
     static void appendSnapshotValue(std::string& snapshot, const std::string& value)
@@ -3709,12 +3716,16 @@ private:
 
     bool isInArrayViewport(sf::Vector2f point) const
     {
-        return point.x >= 330.0f && point.x <= 824.0f && point.y >= ArrayViewportTop && point.y <= ArrayViewportBottom;
+        return point.x >= 330.0f && point.x <= ArrayTrackX + 7.0f &&
+            point.y >= ArrayViewportTop - ArrayFramePadding && point.y <= ArrayViewportBottom + ArrayFramePadding;
     }
 
     bool isVisibleInArrayViewport(const sf::FloatRect& bounds) const
     {
-        return bounds.position.y >= ArrayViewportTop && bounds.position.y + bounds.size.y <= ArrayViewportBottom;
+        // The field and its add or remove button have different outline widths.
+        // Test the row they share so scrolling never exposes a button by itself.
+        const float top = bounds.getCenter().y - ArrayRowHeight * 0.5f;
+        return top >= ArrayViewportTop && top + ArrayRowHeight <= ArrayViewportBottom;
     }
 
     void clampEditorScroll()
@@ -3776,9 +3787,11 @@ private:
 
         float y = ArrayViewportTop - editorScroll;
         auto addSection = [&](const std::string& heading, EditorButton& addButton) {
-            arraySectionLabels.push_back({heading, {340.0f, y}});
             addButton.setPosition({778.0f, y + 2.0f});
-            y += 30.0f;
+            if (isVisibleInArrayViewport(addButton.bounds()))
+                arraySectionLabels.push_back({heading, {340.0f, y}});
+            // Leave a gap between the add button and the first remove button.
+            y += 34.0f;
         };
 
         if (serverSupportsAbilityObjects)
@@ -3802,7 +3815,7 @@ private:
             removeTraitButtons.push_back(std::move(button));
             y += 40.0f;
         }
-        y += 12.0f;
+        y += 8.0f;
 
         addSection("Keywords", addKeywordButton);
         if (keywordFields.empty())
@@ -3818,7 +3831,7 @@ private:
             removeKeywordButtons.push_back(std::move(button));
             y += 40.0f;
         }
-        y += 12.0f;
+        y += 8.0f;
         addSection("Passives", addPassiveButton);
         if (passiveFields.empty())
         {
@@ -3921,9 +3934,9 @@ private:
         }
         else
         {
-            arraySectionLabels.push_back({"Action name", {340.0f, y}});
+            arraySectionLabels.push_back({"Action name", {340.0f, y}, 516.0f});
             arraySectionLabels.push_back({"Reusable action", {526.0f, y}});
-            y += 22.0f;
+            y += ActionReferenceHeadingHeight;
         }
         for (std::size_t i = 0; i < actionRefFields.size(); ++i)
         {
@@ -4474,8 +4487,7 @@ private:
                         field->toggle();
                         return false;
                     }
-                    field->beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+                    field->beginMouseSelection(mouse, bayou::client::uiShiftDown());
                     return false;
                 }
             }
@@ -4613,8 +4625,7 @@ private:
                     openRarityDropdown(*rarityIndex);
                     return false;
                 }
-                field->beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                   sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+                field->beginMouseSelection(mouse, bayou::client::uiShiftDown());
                 if (const std::optional<std::size_t> referenceIndex = actionReferenceIndex(field))
                 {
                     openActionDropdown(*referenceIndex, false);
@@ -4631,8 +4642,7 @@ private:
         {
             closeActionDropdown();
             activateField(&cardSearchField);
-            cardSearchField.beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                       sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+            cardSearchField.beginMouseSelection(mouse, bayou::client::uiShiftDown());
             return false;
         }
 
@@ -4649,24 +4659,21 @@ private:
         {
             closeActionDropdown();
             activateField(&titleField);
-            titleField.beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                  sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+            titleField.beginMouseSelection(mouse, bayou::client::uiShiftDown());
             return false;
         }
         if (imageField.contains(mouse))
         {
             closeActionDropdown();
             activateField(&imageField);
-            imageField.beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                  sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+            imageField.beginMouseSelection(mouse, bayou::client::uiShiftDown());
             return false;
         }
         if (typeField.contains(mouse))
         {
             closeActionDropdown();
             activateField(&typeField);
-            typeField.beginMouseSelection(mouse, sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-                                                 sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift));
+            typeField.beginMouseSelection(mouse, bayou::client::uiShiftDown());
             return false;
         }
         for (InputBox* field : focusOrder)
@@ -4722,7 +4729,7 @@ private:
         lowerRail.setPosition({0.0f, 77.0f});
         lowerRail.setFillColor(sf::Color(Violet.r, Violet.g, Violet.b, 190));
         window.draw(lowerRail);
-        bayou::client::drawTitlePlaque(window, font, "Card Editor", {158.0f, 44.0f}, {280.0f, 54.0f});
+        bayou::client::drawTitlePlaque(window, font, "Card Editor", {181.0f, 38.0f}, {252.0f, 48.0f});
         if (instructionsVisible)
         {
             drawText(window, font, "Card creation reference", 15, {356.0f, 31.0f}, Muted, 500.0f);
@@ -4736,14 +4743,19 @@ private:
             // group rather than truncated mid-host.
             // Right-aligned to the same edge as the address below it. At a fixed
             // left edge the caption ran under the Actions tab and read "SERVER".
-            sf::Text caption(font, "CARD SERVER", 12);
+            sf::Text caption(font, "CARD SERVER", 14);
             caption.setFillColor(Accent);
             caption.setPosition({952.0f - caption.getLocalBounds().size.x, 19.0f});
             bayou::client::drawCrispText(window, caption);
 
             sf::Text address(font, endpointText(), 14);
             address.setFillColor(Muted);
-            address.setPosition({952.0f - address.getLocalBounds().size.x, 39.0f});
+            const float addressWidth = 952.0f - (EditorTabX + 4.0f * EditorTabWidth + 8.0f);
+            if (address.getLocalBounds().size.x > addressWidth)
+            {
+                address.setScale({addressWidth / address.getLocalBounds().size.x, 1.0f});
+            }
+            address.setPosition({952.0f - address.getGlobalBounds().size.x, 39.0f});
             bayou::client::drawCrispText(window, address);
             editorTabs.draw(window);
             sf::RectangleShape activeTabKey({EditorTabWidth-16.0f, 3.0f});
@@ -5031,7 +5043,7 @@ private:
                     ? fmt::format("{} actions", actions.size())
                     : fmt::format("{} of {} actions", visibleActionIndices.size(), actions.size()));
             actionSearchField.draw(window);
-            drawFieldCaption(window, font, "FILTER ACTIONS", {44.0f, 146.0f}, 118.0f);
+            drawFieldCaption(window, font, "FILTER ACTIONS", actionSearchField);
             if (actions.empty())
             {
                 drawText(window, font, "No saved actions", 18, {66.0f, 254.0f}, Ink, 186.0f);
@@ -5064,7 +5076,7 @@ private:
             }
             if (visibleActionIndices.size() > VisibleActionRows)
             {
-                drawText(window, font, fmt::format("{}-{} of {}  mouse wheel", actionListOffset + 1, lastVisible, visibleActionIndices.size()), 12, {46.0f, 624.0f}, Muted, 220.0f);
+                drawText(window, font, fmt::format("{}-{} of {}  mouse wheel", actionListOffset + 1, lastVisible, visibleActionIndices.size()), 14, {46.0f, 610.0f}, Muted, 220.0f);
             }
             copyActionButton.draw(window);
             newButton.draw(window);
@@ -5085,7 +5097,7 @@ private:
             "Library",
             cardCount);
         cardSearchField.draw(window);
-        drawFieldCaption(window, font, "FILTER CARDS", {44.0f, 146.0f}, 118.0f);
+        drawFieldCaption(window, font, "FILTER CARDS", cardSearchField);
         if (cards.empty())
         {
             drawText(window, font, "No cards loaded", 18, {66.0f, 254.0f}, Ink, 186.0f);
@@ -5116,11 +5128,11 @@ private:
                 6.0f);
             bayou::client::drawStud(window, {54.0f, y + 24.0f}, 4.0f, cardRarityColor(cards[cardIndex]));
             drawText(window, font, cards[cardIndex].title, 16, {66.0f, y + 6.0f}, Ink, 186.0f);
-            drawText(window, font, cardLibraryMeta(cards[cardIndex]), 12, {66.0f, y + 29.0f}, cardRarityColor(cards[cardIndex]), 186.0f);
+            drawText(window, font, cardLibraryMeta(cards[cardIndex]), 14, {66.0f, y + 27.0f}, cardRarityColor(cards[cardIndex]), 196.0f);
         }
         if (visibleCardIndices.size() > VisibleCardRows)
         {
-            drawText(window, font, fmt::format("{}-{} of {}  mouse wheel", listOffset + 1, lastVisible, visibleCardIndices.size()), 12, {46.0f, 624.0f}, Muted, 220.0f);
+            drawText(window, font, fmt::format("{}-{} of {}  mouse wheel", listOffset + 1, lastVisible, visibleCardIndices.size()), 14, {46.0f, 610.0f}, Muted, 220.0f);
         }
         copyButton.draw(window);
         newButton.draw(window);
@@ -5140,9 +5152,9 @@ private:
         titleField.draw(window);
         imageField.draw(window);
         typeField.draw(window);
-        drawFieldCaption(window, font, "TITLE", {342.0f, 150.0f}, 96.0f);
-        drawFieldCaption(window, font, "IMAGE PATH", {342.0f, 220.0f}, 120.0f);
-        drawFieldCaption(window, font, "CARD TYPE", {342.0f, 290.0f}, 110.0f);
+        drawFieldCaption(window, font, "TITLE", titleField);
+        drawFieldCaption(window, font, "IMAGE PATH", imageField);
+        drawFieldCaption(window, font, "CARD TYPE", typeField);
         drawArrayEditor(window);
         deleteButton.draw(window);
         saveButton.draw(window);
@@ -5428,15 +5440,15 @@ private:
                 window,
                 font,
                 CardRarityOptions[optionIndex],
-                14,
-                {layout->bounds.position.x + 10.0f, y + 7.0f},
+                15,
+                {layout->bounds.position.x + 10.0f, y + 8.0f},
                 Ink,
                 layout->bounds.size.x - 20.0f);
             if (row + 1 < layout->visibleRows)
             {
                 sf::RectangleShape separator({layout->bounds.size.x - 8.0f, 1.0f});
                 separator.setPosition({layout->bounds.position.x + 4.0f, y + RarityDropdownRowHeight - 1.0f});
-        separator.setFillColor(sf::Color(49, 65, 72));
+                separator.setFillColor(sf::Color(49, 65, 72));
                 window.draw(separator);
             }
         }
@@ -5494,7 +5506,7 @@ private:
             {
                 break;
             }
-            const float y = layout->bounds.position.y + static_cast<float>(row) * ActionDropdownRowHeight;
+            const float y = layout->bounds.position.y + static_cast<float>(row) * ActionKindDropdownRowHeight;
             const bool highlighted = optionIndex == actionKindDropdownSelection ||
                 (hoveredActionKindDropdownItem && *hoveredActionKindDropdownItem == optionIndex);
             if (highlighted)
@@ -5502,7 +5514,7 @@ private:
                 bayou::client::drawMaterialPlate(
                     window,
                     {layout->bounds.position.x + 3.0f, y + 2.0f},
-                    {layout->bounds.size.x - 6.0f, ActionDropdownRowHeight - 4.0f},
+                    {layout->bounds.size.x - 6.0f, ActionKindDropdownRowHeight - 4.0f},
                     bayou::client::PlateStyle{
                         .fill = sf::Color(38, 31, 49, 248),
                         .frame = sf::Color(126, 88, 165, 210),
@@ -5520,15 +5532,15 @@ private:
                 window,
                 font,
                 ActionKindOptions[optionIndex],
-                14,
-                {layout->bounds.position.x + 11.0f, y + 12.0f},
+                16,
+                {layout->bounds.position.x + 11.0f, y + 8.0f},
                 Ink,
                 layout->bounds.size.x - 20.0f);
             if (row + 1 < layout->visibleRows)
             {
                 sf::RectangleShape separator({layout->bounds.size.x - 8.0f, 1.0f});
-                separator.setPosition({layout->bounds.position.x + 4.0f, y + ActionDropdownRowHeight - 1.0f});
-        separator.setFillColor(sf::Color(49, 65, 72));
+                separator.setPosition({layout->bounds.position.x + 4.0f, y + ActionKindDropdownRowHeight - 1.0f});
+                separator.setFillColor(sf::Color(49, 65, 72));
                 window.draw(separator);
             }
         }
@@ -5551,17 +5563,38 @@ private:
         }
     }
 
+    static void drawFormScrollTrack(sf::RenderWindow& window, sf::Vector2f position,
+                                    float height, float contentHeight, float offset, float minThumb)
+    {
+        if (contentHeight <= height) return;
+        sf::RectangleShape track({5.0f, height});
+        track.setPosition(position);
+        track.setFillColor(sf::Color(49, 57, 70));
+        window.draw(track);
+
+        const float thumbHeight = std::max(minThumb, height * height / contentHeight);
+        const float travel = (height - thumbHeight) * offset / (contentHeight - height);
+        sf::RectangleShape thumb({5.0f, thumbHeight});
+        thumb.setPosition({position.x, position.y + travel});
+        thumb.setFillColor(Accent);
+        window.draw(thumb);
+    }
+
     void drawArrayEditor(sf::RenderWindow& window)
     {
         layoutArrayControls();
-        sf::RectangleShape viewport({482.0f, ArrayViewportHeight});
-        viewport.setPosition({334.0f, ArrayViewportTop});
+        // The focus ring extends beyond the field bounds at either scroll limit.
+        sf::RectangleShape viewport({470.0f + 2.0f * ArrayFramePadding,
+                                     ArrayViewportHeight + 2.0f * ArrayFramePadding});
+        viewport.setPosition({340.0f - ArrayFramePadding, ArrayViewportTop - ArrayFramePadding});
         viewport.setFillColor(sf::Color(8, 18, 20, 246));
         viewport.setOutlineThickness(1.0f);
         viewport.setOutlineColor(Line);
         window.draw(viewport);
+        drawFormScrollTrack(window, {ArrayTrackX, ArrayViewportTop}, ArrayViewportHeight,
+                            editorContentHeight, editorScroll, ArrayRowHeight);
 
-        for (const auto& [label, position] : arraySectionLabels)
+        for (const auto& [label, position, ruleEnd] : arraySectionLabels)
         {
             if (position.y >= ArrayViewportTop && position.y <= ArrayViewportBottom - 16.0f)
             {
@@ -5572,7 +5605,7 @@ private:
                     key.setPosition({position.x, position.y + 1.0f});
                     key.setFillColor(VioletBright);
                     window.draw(key);
-                    sf::RectangleShape rule({270.0f, 1.0f});
+                    sf::RectangleShape rule({ruleEnd - position.x - 146.0f, 1.0f});
                     rule.setPosition({position.x + 146.0f, position.y + 10.0f});
                     rule.setFillColor(sf::Color(Line.r, Line.g, Line.b, 150));
                     window.draw(rule);
@@ -5718,7 +5751,7 @@ private:
             "Edit Action",
             "CLICK SWITCHES TO TURN ON / OFF");
         actionNameField.draw(window);
-        drawFieldCaption(window, font, "ACTION NAME", {342.0f, 150.0f}, 132.0f);
+        drawFieldCaption(window, font, "ACTION NAME", actionNameField);
         layoutActionFields();
         const std::vector<std::pair<std::string, sf::Vector2f>> labels = {
             {"State", {340.0f, 208.0f}},
@@ -5746,7 +5779,7 @@ private:
         };
         for (const auto& [label, position] : labels)
         {
-            drawText(window, font, label, 14, position, Muted);
+            drawText(window, font, label, 14, position + sf::Vector2f(0.0f, 2.0f), Muted);
         }
         for (InputBox* field : focusOrder)
         {
@@ -5783,14 +5816,8 @@ private:
         targetKey.setFillColor(VioletBright);
         window.draw(targetKey);
         drawText(window, font, "Target Filter", 20, {882.0f, 161.0f}, Ink);
-        drawText(
-            window,
-            font,
-            "Every entry must match a Trait or Keyword. Legacy construct means Mechanical.",
-            14,
-            {870.0f, 198.0f},
-            Muted,
-            306.0f);
+        drawText(window, font, "Every entry must match a Trait or Keyword.", 14, {870.0f, 198.0f}, Muted);
+        drawText(window, font, "Legacy construct means Mechanical.", 14, {870.0f, 216.0f}, Muted);
         addActionTargetFilterButton.draw(window);
 
         sf::RectangleShape targetFilterArea(
@@ -5826,27 +5853,15 @@ private:
                 fmt::format("{}-{} of {}  mouse wheel", actionTargetFilterOffset + 1,
                             lastVisible, actionTargetFilterFields.size()),
                 12,
-                {870.0f, TargetFilterTop + TargetFilterRowHeight * VisibleTargetFilterRows + 12.0f},
+                {870.0f, TargetFilterTop + TargetFilterRowHeight * VisibleTargetFilterRows + 7.0f},
                 Muted,
                 306.0f);
 
-            const float trackHeight = TargetFilterRowHeight * VisibleTargetFilterRows;
-            sf::RectangleShape track({5.0f, trackHeight});
-            track.setPosition({1224.0f, TargetFilterTop});
-            track.setFillColor(sf::Color(49, 57, 70));
-            window.draw(track);
-            const float thumbHeight = std::max(
-                TargetFilterRowHeight,
-                trackHeight * static_cast<float>(VisibleTargetFilterRows) /
-                    static_cast<float>(actionTargetFilterFields.size()));
-            const std::size_t maxOffset = actionTargetFilterFields.size() - VisibleTargetFilterRows;
-            const float thumbY = TargetFilterTop +
-                (trackHeight - thumbHeight) * static_cast<float>(actionTargetFilterOffset) /
-                    static_cast<float>(maxOffset);
-            sf::RectangleShape thumb({5.0f, thumbHeight});
-            thumb.setPosition({1224.0f, thumbY});
-            thumb.setFillColor(Accent);
-            window.draw(thumb);
+            drawFormScrollTrack(window, {1224.0f, TargetFilterTop},
+                                TargetFilterRowHeight * VisibleTargetFilterRows,
+                                TargetFilterRowHeight * static_cast<float>(actionTargetFilterFields.size()),
+                                TargetFilterRowHeight * static_cast<float>(actionTargetFilterOffset),
+                                TargetFilterRowHeight);
         }
         drawText(window, font, "Infest unit", 14, {870.0f, InfestFieldTop - 24.0f}, Muted);
         actionInfestField.draw(window);
@@ -5887,36 +5902,39 @@ private:
         const bool creature = card.type == "Unit" || game_data::isHeroCard(card);
         const game_data::GameCard gameCard = game_data::toGameCard(card);
 
-        drawRoundedPanel(window, {938.0f, 160.0f}, {230.0f, 322.0f}, sf::Color(27, 39, 38), rarityColor);
-        drawRoundedPanel(window, {948.0f, 176.0f}, {210.0f, 154.0f}, sf::Color(7, 16, 18), Line);
+        drawRoundedPanel(window, {928.0f, 154.0f}, {250.0f, 322.0f}, sf::Color(27, 39, 38), rarityColor);
+        const sf::FloatRect art{{940.0f, 200.0f}, {226.0f, 130.0f}};
+        drawRoundedPanel(window, art.position, art.size, sf::Color(7, 16, 18), Line);
         if (hasPreviewImage)
         {
-            drawCroppedPreviewArt(window, previewTexture, {{948.0f, 176.0f}, {210.0f, 154.0f}});
+            drawCroppedPreviewArt(window, previewTexture, art);
         }
         else
         {
             bayou::client::drawCenteredText(window, font, "NO IMAGE", 18, {1053.0f, 244.0f}, previewMessageColor);
-            bayou::client::drawCenteredText(window, font, previewMessage, 12, {1053.0f, 275.0f}, previewMessageColor);
+            bayou::client::drawCenteredText(window, font, elideToWidth(font, previewMessage, 12, 206.0f),
+                12, {1053.0f, 275.0f}, previewMessageColor);
         }
 
         bayou::client::drawBeveledPlate(
             window,
-            {950.0f, 166.0f},
+            {940.0f, 164.0f},
             {92.0f, 26.0f},
             sf::Color(18, 24, 24, 244),
             rarityColor,
             true,
             5.0f);
-        drawText(window, font, cardRarityLabel(card), 12, {960.0f, 171.0f}, rarityColor, 72.0f);
+        bayou::client::drawCenteredText(window, font, cardRarityLabel(card), 13, {986.0f, 177.0f}, rarityColor);
         bayou::client::drawBeveledPlate(
             window,
-            {1060.0f, 166.0f},
+            {1040.0f, 164.0f},
             {126.0f, 26.0f},
             sf::Color(18, 24, 24, 244),
             game_data::isHeroCard(card) ? sf::Color(248, 214, 112) : sf::Color(150, 210, 235),
             false,
             5.0f);
-        drawText(window, font, cardCostLabel(card), 11, {1068.0f, 171.0f}, Ink, 110.0f);
+        bayou::client::drawCenteredText(window, font, elideToWidth(font, cardCostLabel(card), 12, 112.0f),
+            12, {1103.0f, 177.0f}, Ink);
 
         bayou::client::drawCenteredText(
             window,
@@ -5925,30 +5943,31 @@ private:
             22,
             {1053.0f, 352.0f},
             Ink);
-        bayou::client::drawCenteredText(window, font, card.type, 15, {1053.0f, 381.0f}, rarityColor);
-        const std::vector<std::string> statLines = wrapText(font, cardStatLabel(card), 12, 210.0f);
+        bayou::client::drawCenteredText(window, font, elideToWidth(font, card.type, 15, 210.0f),
+            15, {1053.0f, 378.0f}, rarityColor);
+        const std::vector<std::string> statLines = wrapText(font, cardStatLabel(card), 14, 210.0f);
         const std::size_t visibleStatLines = std::min<std::size_t>(statLines.size(), 3);
-        const float firstStatY = 409.0f - static_cast<float>(visibleStatLines - 1) * 8.0f;
+        const float firstStatY = 414.0f - static_cast<float>(visibleStatLines - 1) * 8.0f;
         for (std::size_t i = 0; i < visibleStatLines; ++i)
         {
             const std::string line = i + 1 == visibleStatLines && statLines.size() > visibleStatLines
-                ? elideToWidth(font, statLines[i], 12, 210.0f)
+                ? elideToWidth(font, statLines[i], 14, 210.0f)
                 : statLines[i];
             bayou::client::drawCenteredText(
                 window,
                 font,
                 line,
-                12,
+                14,
                 {1053.0f, firstStatY + static_cast<float>(i) * 16.0f},
                 sf::Color(224, 210, 176));
         }
-        const float statRuleY = firstStatY + static_cast<float>(visibleStatLines - 1) * 16.0f + 22.0f;
+        const float statRuleY = 443.0f;
         bayou::client::drawSeparatorRule(window, {958.0f, statRuleY}, 190.0f, false);
         bayou::client::drawCenteredText(
             window,
             font,
             "Deck limit: " + std::to_string(game_data::cardDeckLimit(card)),
-            12,
+            14,
             {1053.0f, statRuleY + 20.0f},
             sf::Color(248, 214, 112));
 
@@ -5983,8 +6002,9 @@ private:
                 sf::Color(color.r, color.g, color.b, 190),
                 false,
                 5.0f);
-            bayou::client::drawCenteredText(window, font, label, 12, {x + 39.0f, 540.0f}, Muted);
-            bayou::client::drawCenteredText(window, font, value, 14, {x + 39.0f, 554.0f}, color);
+            bayou::client::drawCenteredText(window, font, label, 12, {x + 39.0f, 542.0f}, Muted);
+            bayou::client::drawCenteredText(window, font, elideToWidth(font, value, 14, 68.0f),
+                14, {x + 39.0f, 560.0f}, color);
         };
 
         const int cost = game_data::isHeroCard(card)
@@ -6002,20 +6022,20 @@ private:
         drawStatBadge(creature ? 1054.0f : 1140.0f, "DECK LIMIT", std::to_string(game_data::cardDeckLimit(card)),
                       sf::Color(248, 214, 112));
 
+        // Keep the footer inside the live preview even while editing long lists.
         auto drawTagSection = [&](const std::string& label, const std::vector<std::string>& values, float y) {
-            drawText(window, font, label, 12, {882.0f, y}, Muted);
+            drawText(window, font, label, 14, {882.0f, y + 1.0f}, Muted);
             const std::string text = values.empty() ? "None" : joinStrings(values, ", ");
-            const std::vector<std::string> lines = wrapText(font, text, 14, 336.0f);
-            for (std::size_t i = 0; i < lines.size(); ++i)
+            const auto lines = wrapText(font, text, 14, 248.0f);
+            for (std::size_t i = 0; i < lines.size() && i < 2; ++i)
             {
-                drawText(window, font, lines[i], 14, {882.0f, y + 18.0f + static_cast<float>(i) * 18.0f},
-                         values.empty() ? Muted : Ink, 336.0f);
+                drawText(window, font, lines[i] + (i == 1 && lines.size() > 2 ? "..." : ""), 14,
+                    {970.0f, y + static_cast<float>(i) * 17.0f}, values.empty() ? Muted : Ink, 248.0f);
             }
-            return y + 18.0f + static_cast<float>(lines.size()) * 18.0f + 8.0f;
         };
 
-        float y = drawTagSection("TRAITS", card.traits, 582.0f);
-        y = drawTagSection("KEYWORDS", card.keywords, y);
+        drawTagSection("TRAITS", card.traits, 582.0f);
+        drawTagSection("KEYWORDS", card.keywords, 620.0f);
         auto displayedPassives = card.passives;
         if (!card.tracesMarkerName.empty())
         {
@@ -6026,15 +6046,14 @@ private:
                 break;
             }
         }
-        y = drawTagSection("PASSIVES", displayedPassives, y);
+        drawTagSection("PASSIVES", displayedPassives, 658.0f);
         if (creature)
         {
-            drawText(window, font, fmt::format("{} action{}", card.actionNames.size(), card.actionNames.size() == 1 ? "" : "s"),
-                     12, {882.0f, std::min(y, 712.0f)}, Muted, 336.0f);
+            drawTagSection("ACTIONS", {std::to_string(card.actionNames.size())}, 696.0f);
         }
         else
         {
-            drawTagSection("EFFECT", {gameCard.effect}, y);
+            drawTagSection("EFFECT", {gameCard.effect}, 696.0f);
         }
     }
 

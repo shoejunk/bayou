@@ -33,6 +33,72 @@
             handleEvent(sf::Event{sf::Event::MouseWheelScrolled{axis, delta, pixelAt(150.0f, 300.0f)}}, window);
         };
 
+        const auto clickListRow = [&](sf::FloatRect bounds, float pitch, std::size_t row) {
+            click(bounds.position.x + bounds.size.x * 0.5f,
+                  bounds.position.y + (static_cast<float>(row) + 0.5f) * pitch);
+        };
+        applyCaptureState("card-editor-rarity-dropdown", library);
+        if (!check(openRarityDropdownIndex.has_value(), "Missing rarity dropdown.")) return false;
+        const auto rarityField = *openRarityDropdownIndex;
+        for (std::size_t row = 0; row < CardRarityOptions.size(); ++row)
+        {
+            openRarityDropdown(rarityField);
+            const auto menu = rarityDropdownLayout();
+            if (!check(menu && menu->visibleRows == CardRarityOptions.size(),
+                       "The rarity list must show all options in the test card.")) return false;
+            clickListRow(menu->bounds, RarityDropdownRowHeight, row);
+            if (!check(!openRarityDropdownIndex && stringValueFields[rarityField].getValue() == CardRarityOptions[row],
+                       "Clicking the rarity list must select the visible row.")) return false;
+        }
+
+        // A scrolled field and its remove control must appear and disappear together.
+        const auto& rarity = stringValueFields[rarityField];
+        const auto moveRow = [&](float centerY) {
+            editorScroll += rarity.bounds().getCenter().y - centerY;
+            layoutArrayControls();
+        };
+        // Compact inputs are 32 high. Their hit bounds also include an outline.
+        constexpr float halfRow = 16.0f;
+        for (const float centerY : {ArrayViewportTop + halfRow, ArrayViewportBottom - halfRow})
+        {
+            moveRow(centerY);
+            const auto field = rarity.bounds();
+            const auto remove = removeStringButtons[rarityField].bounds();
+            if (!check(isVisibleInArrayViewport(field) && isVisibleInArrayViewport(remove) &&
+                       dynamicFieldAt(field.getCenter()) == &rarity,
+                       "The first and last complete rows must show an editable field with their remove button."))
+                return false;
+        }
+        moveRow(ArrayViewportBottom - halfRow + 1.0f);
+        const auto hidden = removeStringButtons[rarityField].bounds();
+        if (!check(!isVisibleInArrayViewport(rarity.bounds()) && !isVisibleInArrayViewport(hidden),
+                   "A partial row must hide its remove button.")) return false;
+        const auto beforeClick = stringValueFields.size();
+        click(hidden.getCenter().x, hidden.getCenter().y);
+        if (!check(beforeClick == stringValueFields.size(),
+                   "A click on a hidden remove button must leave the card intact.")) return false;
+        const float beforeWheel = editorScroll;
+        handleEvent(sf::Event{sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical, 1.0f,
+            pixelAt(ArrayTrackX + 2.5f, ArrayViewportTop + 20.0f)}}, window);
+        if (!check(editorScroll < beforeWheel,
+                   "The wheel over the scroll indicator must move the card form.")) return false;
+
+        applyCaptureState("card-editor-action-dropdown", library);
+        const auto matches = filteredActionIndices();
+        if (!check(openActionDropdownIndex && !matches.empty(), "Missing action references.")) return false;
+        const auto referenceField = *openActionDropdownIndex;
+        for (std::size_t row = 0; row < std::min(matches.size(), VisibleActionDropdownRows); ++row)
+        {
+            openActionDropdown(referenceField, false);
+            const auto menu = actionDropdownLayout();
+            if (!check(menu && row < menu->visibleRows && menu->firstRow + row < matches.size(),
+                       "Missing action list row.")) return false;
+            const auto expected = actions[matches[menu->firstRow + row]].name;
+            clickListRow(menu->bounds, ActionDropdownRowHeight, row);
+            if (!check(!openActionDropdownIndex && actionRefFields[referenceField].getValue() == expected,
+                       "Clicking the action list must select the visible reference.")) return false;
+        }
+
         applyCaptureState("card-editor-actions", library);
         layoutActionFields();
         const auto clickField = [&](InputBox& field) {
@@ -40,6 +106,45 @@
             click(bounds.position.x + bounds.size.x * 0.5f,
                   bounds.position.y + bounds.size.y * 0.5f);
         };
+        const auto originalKind = actionKindField.getValue();
+        for (std::size_t index = 0; index < ActionKindOptions.size(); ++index)
+        {
+            clickField(actionKindField);
+            const auto menu = actionKindDropdownLayout();
+            if (!check(menu && menu->visibleRows == ActionKindOptions.size(),
+                       "All action kinds should be visible together.")) return false;
+            // Click the side that used to expose the underlying switches.
+            click(menu->bounds.position.x + menu->bounds.size.x - 12.0f,
+                  menu->bounds.position.y + (static_cast<float>(index) + 0.5f) * ActionKindDropdownRowHeight);
+            if (!check(!actionKindDropdownOpen && actionKindField.getValue() == ActionKindOptions[index],
+                       "A click near the right edge must select the displayed action kind.")) return false;
+        }
+        actionKindField.setValue(originalKind);
+        if (!check(!hasUnsavedChanges(), "Dropdown input must leave the covered fields untouched.")) return false;
+        // A long inactive value shows its beginning. Focusing the field must
+        // hit that visible prefix even when the previous caret was at the end.
+        const std::string originalActionName = actionNameField.getValue();
+        const std::string longName(64, 'W');
+        actionNameField.setValue(longName);
+        clickField(actionSlowField);
+        render(window);
+        const auto nameBounds = actionNameField.bounds();
+        click(nameBounds.position.x + 6.0f, nameBounds.position.y + nameBounds.size.y * 0.5f);
+        type("A");
+        if (!check(actionNameField.getValue() == "A" + longName,
+                   "Clicking the start of an abbreviated field must edit its first character.")) return false;
+        key(sf::Keyboard::Key::End);
+        type("Z");
+        if (!check(actionNameField.getValue() == "A" + longName + "Z",
+                   "An abbreviated field must retain its entire editable value.")) return false;
+        const std::string pasted = "Thorn\r\nLash\t2";
+        actionNameField.setValue(pasted);
+        render(window);
+        if (!check(actionNameField.getValue() == pasted &&
+                   elideToWidth(font, pasted, 16, 250.0f) == "Thorn  Lash 2",
+                   "Single-line labels must keep pasted line breaks inside the field without changing the data."))
+            return false;
+        actionNameField.setValue(originalActionName);
         const auto originalSlow = actionSlowField.getValue();
         clickField(actionSlowField);
         key(sf::Keyboard::Key::End);

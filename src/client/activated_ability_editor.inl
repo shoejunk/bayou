@@ -73,7 +73,7 @@ class ActivatedAbilityEditor
         if (!loaded)
             load();
     }
-    void capture()
+    void capture(const std::string &key = {})
     {
         ability_data::Definition heal;
         heal.name = "Repair the Pattern";
@@ -88,7 +88,23 @@ class ActivatedAbilityEditor
         transform.states = {{0, 1, "Raise Gun"}, {1, 0, "Lower Gun"}};
         definitions = {heal, transform};
         supported = loaded = true;
+        pending = 0;
+        offset = 0;
+        search.clear();
         select(0);
+        if (key == "card-editor-abilities-unsaved")
+        {
+            name.setValue("Repair the Pattern II");
+            request(1);
+        }
+        else if (key == "card-editor-abilities-delete")
+            request(4);
+        else if (key == "card-editor-abilities-states")
+        {
+            select(1);
+            addRow(2, 3, "Ready");
+            addRow(3, 0, "Recover");
+        }
         status = "Offline review library";
     }
     bool save()
@@ -252,7 +268,7 @@ class ActivatedAbilityEditor
         drawText(window, font, "ACTIVATED ABILITIES", 18, {42, 122}, Ink);
         drawText(window, font, "Reusable definitions", 17, {350, 119}, Ink);
         drawText(window, font, "Changes affect every assigned card", 14, {780, 119}, Muted);
-        drawText(window, font, "Search", 12, {42, 147}, Muted);
+        drawText(window, font, "Search", 14, {42, 143}, Muted);
         search.draw(window);
         const auto list = visible();
         for (std::size_t i = offset; i < list.size() && i < offset + 7; ++i)
@@ -267,7 +283,7 @@ class ActivatedAbilityEditor
             drawText(window, font, definitions[index].kind, 13, {50, y + 29}, Muted);
         }
         auto labeled = [&](InputBox &field, const char *label, float x, float y) {
-            drawText(window, font, label, 13, {x, y - 24}, Muted);
+            drawText(window, font, label, 15, {x, y - 24}, Muted);
             field.draw(window);
         };
         labeled(name, "NAME", 350, 166);
@@ -281,9 +297,9 @@ class ActivatedAbilityEditor
         labeled(restriction, "COMMAND TRAIT / KEYWORD (*: any; blank: none)", 350, 406);
         drawText(window, font, "Save a definition, then enter its name in a card's ability reference.", 14, {780, 390},
                  Muted);
-        drawText(window, font, "STATE", 13, {350, 450}, Muted);
-        drawText(window, font, "NEXT STATE", 13, {465, 450}, Muted);
-        drawText(window, font, "BUTTON LABEL", 13, {600, 450}, Muted);
+        drawText(window, font, "STATE", 15, {350, 452}, Muted);
+        drawText(window, font, "NEXT STATE", 15, {465, 452}, Muted);
+        drawText(window, font, "BUTTON LABEL", 15, {600, 452}, Muted);
         for (std::size_t i = stateOffset; i < rows.size() && i < stateOffset + 4; ++i)
         {
             rows[i].state.draw(window);
@@ -291,10 +307,10 @@ class ActivatedAbilityEditor
             rows[i].label.draw(window);
             rows[i].remove.draw(window);
         }
-        drawText(window, font,
-                 "Kinds: area heal, blast, command, corrupt the ground, dematerialize, dig, power boost, raise undead, shriek, silence, summon, "
-                 "swap, transform, weaken",
-                 12, {350, 662}, Muted);
+        drawText(window, font, "Kinds: area heal, blast, command, corrupt the ground, dematerialize, dig, power boost,",
+                 15, {350, 648}, Muted);
+        drawText(window, font, "raise undead, shriek, silence, summon, swap, transform, weaken",
+                 15, {350, 666}, Muted);
         for (auto *button : {&create, &refresh, &saveButton, &copyButton, &removeButton, &addState})
             button->draw(window);
         drawText(window, font, elideToWidth(font, status, 14, 430), 14, {350, 704}, Muted);

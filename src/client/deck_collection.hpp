@@ -41,7 +41,7 @@ namespace palette
 // client_ui.hpp; these are the additional steps the collection screens need.
 // Nothing here should introduce a hue that is not derived from that ramp.
 inline const sf::Color Muted(181, 166, 137);
-inline const sf::Color MutedDim(139, 128, 108);
+inline const sf::Color MutedDim = InkFaint;
 inline const sf::Color PlateLift(24, 31, 32);
 inline const sf::Color Good(138, 198, 142);
 inline const sf::Color Warn(226, 170, 88);
@@ -262,15 +262,24 @@ void drawFilterChip(
     sf::Color accent,
     unsigned int textSize);
 
-// Trait chips, wrapped to maxWidth. A count of 0 prints the trait on its own.
-// Returns the y below the last row. Used by both the deck portrait and the card
-// inspector so a trait reads identically in each.
-float drawTraitChips(
-    const UiContext& ui,
-    sf::Vector2f origin,
-    float maxWidth,
-    const std::vector<std::pair<std::string, int>>& traits,
-    int maxRows = 16);
+// The portrait and inspector have one line for traits. Keep the complete
+// list available in the inspector when the last chip is an overflow count.
+struct TraitChipRow
+{
+    struct Chip
+    {
+        std::string label;
+        sf::Color accent;
+        float x;
+        float width;
+    };
+    std::vector<Chip> chips;
+    bool shortened = false;
+};
+
+TraitChipRow layoutTraitChips(
+    sf::Font& font, float maxWidth, const std::vector<std::pair<std::string, int>>& traits);
+void drawTraitChips(const UiContext& ui, sf::Vector2f origin, const TraitChipRow& row);
 
 // --- shop ------------------------------------------------------------------
 

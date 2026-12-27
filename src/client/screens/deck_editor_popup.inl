@@ -17,7 +17,8 @@
             return;
         }
 
-        const DetailRows details = deckEditorAbilityRows(*card);
+        const auto layout = layoutDeckCardPopup(*card);
+        const DetailRows& details = layout.details;
         const bool hero = game_data::isHeroCard(*card);
 
         sf::RectangleShape overlay({ui_canvas::Width, ui_canvas::Height});
@@ -36,19 +37,15 @@
             cardRarityColor(*card),
             std::string());
 
-        // Right column: rarity, then holdings as struck badges.
-        float y = CardPopupFaceY + 4.0f;
-        sf::Text rarity(
-            gloomthornFontLoaded ? gloomthornFont : font,
-            cardRarityLabel(*card) + (hero ? " Hero" : " " + card->type),
-            19);
-        rarity.setPosition({CardPopupStatsX, y});
+        // Right column with the rarity and ownership badges.
+        sf::Font& rarityFont = gloomthornFontLoaded ? gloomthornFont : font;
+        const auto heading = cardRarityLabel(*card) + (hero ? " Hero" : " " + card->type);
+        sf::Text rarity(rarityFont, elideToWidth(rarityFont, heading, 19, CardPopupStatsWidth), 19);
+        rarity.setPosition({CardPopupStatsX, CardPopupFaceY + 4.0f});
         rarity.setFillColor(cardRarityColor(*card));
         drawCrispText(window, rarity);
-        y += 26.0f;
-        drawInnerRule(collectionUi, {CardPopupStatsX, y}, CardPopupStatsWidth);
+        drawInnerRule(collectionUi, {CardPopupStatsX, CardPopupBadgesY - 12.0f}, CardPopupStatsWidth);
 
-        y += 12.0f;
         const int limit = game_data::cardDeckLimit(*card);
         const int inDeck = deckCopies(card->title);
         const auto statBadge = [&](sf::Vector2f position, const std::string& label,
@@ -61,58 +58,55 @@
                 withAlpha(color, 190),
                 false,
                 5.0f);
-            drawText(window, font, label, 9, {position.x + 10.0f, position.y + 7.0f}, palette::MutedDim, 64.0f);
-            drawText(window, font, value, 15, {position.x + 10.0f, position.y + 18.0f}, color, 64.0f);
+            drawCenteredText(window, font, label, 10, position + sf::Vector2f(42.0f, 10.0f), palette::InkMuted);
+            drawCenteredText(window, font, elideToWidth(font, value, 15, 68.0f), 15,
+                position + sf::Vector2f(42.0f, 26.0f), color);
         };
-        statBadge({CardPopupStatsX, y}, "OWNED",
+        statBadge({CardPopupStatsX, CardPopupBadgesY}, "OWNED",
                   std::to_string(ownedCopies(card->title)), palette::BrassPale);
-        statBadge({CardPopupStatsX + 92.0f, y}, "IN DECK",
+        statBadge({CardPopupStatsX + 92.0f, CardPopupBadgesY}, "IN DECK",
                   std::to_string(inDeck) + " / " + std::to_string(limit),
                   inDeck >= limit ? palette::BrassPale : palette::Muted);
 
-        y += 46.0f;
-        // Traits as the same measured chips the collection filter uses, so a long
-        // trait list wraps instead of being elided into a single "Traits: ..." run.
-        if (!card->traits.empty())
+        if (!layout.traits.chips.empty())
         {
-            drawCaption(collectionUi, {CardPopupStatsX, y}, "TRAITS");
-            std::vector<std::pair<std::string, int>> traitChips;
-            traitChips.reserve(card->traits.size());
-            for (const std::string& trait : card->traits)
+            drawCaption(collectionUi, {CardPopupStatsX, CardPopupTraitsY}, "TRAITS");
+            drawTraitChips(collectionUi, {CardPopupStatsX, CardPopupTraitsY + 17.0f}, layout.traits);
+        }
+        if (!layout.keywords.empty())
+        {
+            drawCaption(collectionUi, {CardPopupStatsX, layout.keywordsY}, "KEYWORDS");
+            drawText(window, font, layout.keywords, 12, {CardPopupStatsX, layout.keywordsY + 15.0f}, palette::Muted);
+        }
+        if (!layout.passives.empty())
+        {
+            drawCaption(collectionUi, {CardPopupStatsX, layout.passivesY}, "PASSIVES");
+            drawText(window, font, layout.passives, 12,
+                {CardPopupStatsX, layout.passivesY + 15.0f}, sf::Color(195, 167, 235));
+        }
+        if (!layout.rules.empty())
+        {
+            drawCaption(collectionUi, {CardPopupStatsX, layout.rulesY}, "RULES");
+            float y = layout.rulesY + 15.0f;
+            for (const auto& line : layout.rules)
             {
-                traitChips.emplace_back(trait, 0);
+                drawText(window, font, line, 12, {CardPopupStatsX, y}, palette::Ink, CardPopupStatsWidth);
+                y += 15.0f;
             }
-            y = drawTraitChips(collectionUi, {CardPopupStatsX, y + 14.0f}, CardPopupStatsWidth, traitChips) + 6.0f;
-        }
-
-        if (!card->keywords.empty())
-        {
-            drawCaption(collectionUi, {CardPopupStatsX, y}, "KEYWORDS");
-            y = drawWrappedText(window, font, joinStrings(card->keywords, ", "), 12,
-                                {CardPopupStatsX, y + 14.0f}, palette::Muted, CardPopupStatsWidth, 3.0f) + 8.0f;
-        }
-
-        if (!card->passives.empty())
-        {
-            drawCaption(collectionUi, {CardPopupStatsX, y}, "PASSIVES");
-            y = drawWrappedText(window, font, joinStrings(card->passives, ", "), 12,
-                                {CardPopupStatsX, y + 14.0f}, sf::Color(195, 167, 235), CardPopupStatsWidth, 3.0f) + 8.0f;
-        }
-
-        // Rules text lives here rather than on the face: at 168px wide the face
-        // could only show a clipped fragment of it.
-        const std::string rules = game_data::cardStr(*card, "description", "");
-        if (!rules.empty())
-        {
-            drawCaption(collectionUi, {CardPopupStatsX, y}, "RULES");
-            drawWrappedText(window, font, rules, 12, {CardPopupStatsX, y + 14.0f},
-                            palette::Ink, CardPopupStatsWidth, 3.0f);
         }
 
         const float maxScroll = deckEditorAbilityMaxScroll(details);
         inspectedDeckEditorCardScroll = std::clamp(inspectedDeckEditorCardScroll, 0.0f, maxScroll);
 
-        drawCaption(collectionUi, {CardPopupAbilitiesX, CardPopupAbilitiesY - 16.0f}, "ABILITIES");
+        drawCaption(collectionUi, {CardPopupAbilitiesX, CardPopupAbilitiesY - 16.0f}, "ABILITIES & DETAILS");
+        if (maxScroll > 0.0f)
+        {
+            sf::Text hint(font, "SCROLL: WHEEL OR UP / DOWN", 11);
+            hint.setFillColor(palette::SteelBright);
+            hint.setPosition({CardPopupAbilitiesX + CardPopupAbilitiesWidth - hint.getLocalBounds().size.x,
+                              CardPopupAbilitiesY - 16.0f});
+            drawCrispText(window, hint);
+        }
         drawBeveledPlate(
             window,
             {CardPopupAbilitiesX, CardPopupAbilitiesY},
@@ -165,12 +159,8 @@
             {
                 detailPointer = pointer + sf::Vector2f(0.0f, inspectedDeckEditorCardScroll);
             }
-            detailTooltip = drawDetailRows(
-                details,
-                CardPopupAbilitiesY + PiecePopupScrollTextYInset,
-                CardPopupAbilitiesX,
-                CardPopupAbilitiesWidth,
-                detailPointer);
+            detailTooltip = layoutDetailRows(details, CardPopupAbilitiesWidth,
+                DetailViewport{{CardPopupAbilitiesX, CardPopupAbilitiesY}, detailPointer, 6.0f}).hoveredTooltip;
 
             window.setView(previousView);
         }
@@ -196,5 +186,8 @@
         }
 
         closeDeckCardPopupButton.draw(window);
+        if (captureRequest && captureValidationScreen == "deck-editor-popup-tooltip" &&
+            (!detailTooltip || detailTooltip->title != "Ranged path"))
+            failCaptureValidation("The deck inspector did not expose its modifier tooltip.");
         drawDetailTooltip(detailTooltip);
     };

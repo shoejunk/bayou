@@ -1497,6 +1497,40 @@ const std::vector<std::string>& knownScreens()
             StoryCampaign::Blackthorn, "story-art-popup-bt-");
         appendScenarioArtPopupScreens(
             StoryCampaign::Seelie, "story-art-popup-se-");
+        // Layouts reached by errors, empty lists, role changes and in-match
+        // overlays need their own fixtures even when the screen is shared.
+        values.insert(values.end(), {
+            "title-screen-exit", "create-account-requirements", "change-password-invalid",
+            "options-applied", "main-menu-player", "deck-select-empty", "deck-editor-new",
+            "deck-editor-no-matches", "shop-no-coins", "admin-users-empty",
+            "admin-starter-decks", "admin-starter-deck-edit",
+            "story-mirewatch-exit-confirmation", "story-mirewatch-restart-confirmation",
+            "game-clock-warning", "game-damage", "game-raise-undead", "game-defeat",
+            "conquest-cooldown", "story-blackthorn-standard-placement",
+            "game-connecting", "game-sandbox", "game-marker-stack", "game-conquest-result",
+            "story-blackthorn-standard-timeout", "story-mirewatch-river-teeth-complete-live",
+            "story-seelie-review-guided-correction", "story-seelie-review-illegal-drop",
+            "story-seelie-review-already-acted", "story-seelie-review-survivor-failure",
+            "story-seelie-reading-foresight-correction", "story-seelie-reading-discard",
+            "story-ai-turn", "game-hand-popup", "game-popup-modifiers",
+            "game-popup-modifiers-scrolled", "deck-editor-popup-scrolled",
+            "story-blackthorn-standard-placement-correction",
+            "deck-editor-popup-tooltip", "game-popup-infest-tooltip",
+            "card-editor-board-markers-delete", "card-editor-abilities-unsaved",
+            "card-editor-abilities-delete", "card-editor-abilities-states",
+            "conquest-events-loading", "conquest-loadouts-loading", "conquest-map-loading",
+            "conquest-registration-region", "conquest-resolving", "conquest-complete",
+            "conquest-reserve",
+            "game-rewards-pending", "game-rewards-unavailable", "game-self-match",
+            "starter-decks-insufficient", "starter-decks-owned", "starter-decks-empty",
+            "starter-decks-loading", "shop-loading", "shop-reveal-unlisted",
+            "shop-reveal-spell", "matchmaking-cancelling", "deck-select-unselected",
+            "deck-select-loading", "deck-editor-pasted-name", "deck-editor-loading",
+            "admin-starter-decks-loading", "shop-buying", "deck-select-pasted-name",
+            "title-screen-create-focus", "main-menu-deck-focus", "login-visibility-focus",
+            "options-tab-focus", "options-resolution-focus", "story-ui-exit-focus",
+            "story-ui-restart-focus", "game-player-two", "game-enchantments",
+            "deck-editor-popup-dense", "deck-editor-popup-dense-scrolled"});
         return values;
     }();
     return screens;

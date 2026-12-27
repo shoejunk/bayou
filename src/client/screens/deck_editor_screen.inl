@@ -47,9 +47,7 @@
         layoutDeckEditorControls();
         if (starterDeckMode)
         {
-            adminTabs.draw(window);
-            drawText(window, font, "Signed in as " + signedInLabel(), 14, {452.0f, 22.0f}, sf::Color(178, 186, 202), 212.0f);
-            drawText(window, font, "New accounts pick one for free", 13, {452.0f, 45.0f}, sf::Color(248, 214, 112), 212.0f);
+            drawAdminHeader("New accounts pick one for free");
         }
         else
         {
@@ -58,6 +56,12 @@
             drawScreenHeader(collectionUi, "Deck Editor", signedInLabel(), playerCoins, 244.0f);
         }
         deckBackButton.draw(window);
+
+        if (pendingDeckEditorLoad || pendingStarterDeckLoad)
+        {
+            drawCollectionLoading();
+            return;
+        }
 
         if (deckEditorMode == DeckEditorMode::DeckList)
         {
@@ -172,8 +176,7 @@
                         "Delete");
                 }
             }
-            setMessageY(messageText, 562.0f);
-            drawCrispText(window, messageText);
+            drawMenuNotice();
             static_cast<void>(pointer);
             return;
         }
@@ -188,16 +191,16 @@
         // The name field was an unlabelled empty box. Caption it, and put the
         // deck's resource curve beside it so the shape of the list is visible
         // while it is being built.
-        drawCaption(collectionUi, {DeckCardsX, 100.0f}, "DECK NAME");
+        drawCaption(collectionUi, {DeckCardsX, 97.0f}, "DECK NAME");
         deckNameInput.draw(window);
 
         const DeckSummary editingSummary = deckSummaryFor(editingDeck);
         const FactionStyle& editingStyle =
             editingSummary.faction ? *editingSummary.faction : unalignedStyle();
-        drawCaption(collectionUi, {264.0f, 100.0f}, "CURVE");
+        drawCaption(collectionUi, {264.0f, 97.0f}, "CURVE");
         drawManaCurve(
             collectionUi,
-            {{264.0f, 114.0f}, {100.0f, 28.0f}},
+            {{264.0f, 116.0f}, {100.0f, 30.0f}},
             editingSummary.curve,
             editingStyle.accent,
             false);
@@ -207,7 +210,7 @@
         constexpr float MeterWidth = 101.0f;
         drawMeter(
             collectionUi,
-            {DeckCardsX, 152.0f},
+            {DeckCardsX, 155.0f},
             {MeterWidth, 20.0f},
             "CARDS",
             std::to_string(stats.cardCount) + "/" + std::to_string(game_data::DeckCardCount),
@@ -215,7 +218,7 @@
             cardsOk ? palette::Good : palette::Warn);
         drawMeter(
             collectionUi,
-            {DeckCardsX + MeterWidth + 10.0f, 152.0f},
+            {DeckCardsX + MeterWidth + 10.0f, 155.0f},
             {MeterWidth, 20.0f},
             "HEROES",
             std::to_string(stats.heroCount) + "/" + std::to_string(game_data::MaxHeroes),
@@ -223,14 +226,14 @@
             heroesOk ? palette::Good : palette::Warn);
         drawMeter(
             collectionUi,
-            {DeckCardsX + (MeterWidth + 10.0f) * 2.0f, 152.0f},
+            {DeckCardsX + (MeterWidth + 10.0f) * 2.0f, 155.0f},
             {MeterWidth, 20.0f},
             "HERO COST",
             std::to_string(stats.heroCost) + "/" + std::to_string(game_data::HeroCostLimit),
             static_cast<float>(stats.heroCost) / static_cast<float>(game_data::HeroCostLimit),
             costOk ? palette::BrassPale : palette::Bad);
 
-        drawInnerRule(collectionUi, {DeckCardsX, 178.0f}, DeckCardsWidth);
+        drawInnerRule(collectionUi, {DeckCardsX, 180.0f}, DeckCardsWidth);
 
         const std::vector<std::string> deckTitles = deckUniqueTitles();
         const std::size_t lastDeckCard = std::min(deckTitles.size(), deckCardListOffset + VisibleDeckCardRows);
@@ -298,7 +301,7 @@
             {LibraryX + LibraryWidth - collectionCountLabel.getLocalBounds().size.x, DeckEditorPanelY + 24.0f},
             collectionCountText);
 
-        drawCaption(collectionUi, {LibraryX, CollectionTypeChipsY - 14.0f}, "TYPE");
+        drawCaption(collectionUi, {LibraryX, CollectionTypeChipsY - 17.0f}, "TYPE");
         for (std::size_t i = 0; i < collectionTypeChips.size(); ++i)
         {
             drawFilterChip(
@@ -310,7 +313,7 @@
                 CollectionChipTextSize);
         }
 
-        drawCaption(collectionUi, {LibraryX, CollectionTraitChipsY - 14.0f}, "TRAITS");
+        drawCaption(collectionUi, {LibraryX, CollectionTraitChipsY - 16.0f}, "TRAITS");
         for (std::size_t i = 0; i < collectionTraitChips.size(); ++i)
         {
             drawFilterChip(
@@ -377,7 +380,7 @@
 
             sf::Text label = saveDeckButton.text;
             label.setFillColor(sf::Color(151, 164, 170, 210));
-            window.draw(label);
+            drawCrispText(window, label);
         }
 
         const bool hoveringDropTarget = dragActive && draggingLibraryCard &&
@@ -422,12 +425,22 @@
             {
                 ghostCard = cardInAllLibraryByTitle(*draggedTitle);
             }
-            const sf::Vector2f ghostPosition{dragCurrentPos.x - 100.0f, dragCurrentPos.y - 19.0f};
+            // Keep the preview inside the visible canvas even while the pointer
+            // crosses an edge. Drop testing still uses the actual pointer.
+            constexpr sf::Vector2f previewSize{228.0f, 38.0f};
+            const auto& view = window.getView();
+            const auto topLeft = view.getCenter() - view.getSize() * 0.5f;
+            const auto bottomRight = topLeft + view.getSize();
+            const auto desired = dragCurrentPos - previewSize * 0.5f;
+            const float maxY = messageText.getString().isEmpty() ? bottomRight.y - 16.0f : 550.0f;
+            const sf::Vector2f ghostPosition{
+                std::clamp(desired.x, topLeft.x + 16.0f, bottomRight.x - previewSize.x - 16.0f),
+                std::clamp(desired.y, topLeft.y + 16.0f, maxY - previewSize.y)};
             if (ghostCard)
             {
                 CardRow ghost;
                 ghost.card = ghostCard;
-                ghost.rect = {ghostPosition, {200.0f, 38.0f}};
+                ghost.rect = {ghostPosition, previewSize};
                 ghost.selected = true;
                 drawCardRow(collectionUi, ghost);
             }
@@ -436,18 +449,17 @@
                 drawBeveledPlate(
                     window,
                     ghostPosition,
-                    {200.0f, 38.0f},
+                    previewSize,
                     sf::Color(58, 40, 22, 240),
                     palette::BrassBright,
                     true,
                     4.0f);
                 drawText(window, font, *draggedTitle, 15, {ghostPosition.x + 14.0f, ghostPosition.y + 10.0f},
-                         palette::Ink, 172.0f);
+                         palette::Ink, previewSize.x - 28.0f);
             }
         }
 
         // Deck-legality warnings now live in the validation slot inside the deck
         // panel, so the message line only carries transient status.
-        setMessageY(messageText, 562.0f);
-        drawCrispText(window, messageText);
+        drawMenuNotice();
     };

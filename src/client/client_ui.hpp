@@ -26,6 +26,13 @@ inline constexpr float Left = (LegacyWidth - Width) * 0.5f;
 inline constexpr float Right = Left + Width;
 } // namespace ui_canvas
 
+// Offline captures supply their own events and hover points. Widget polling
+// must also ignore the host's pointer, held buttons and selection modifier.
+void setLiveUiInputEnabled(bool enabled);
+sf::Vector2f uiPointerPosition(const sf::RenderWindow& window);
+bool uiLeftButtonDown();
+bool uiShiftDown();
+
 // ---- shared palette -------------------------------------------------------
 // Draw from these rather than raw sf::Color literals so a retune of the game's
 // look happens in one place. The Brass names are retained as source-compatible
@@ -60,7 +67,7 @@ inline const sf::Color FocusBright{238, 248, 252}; // accessible focus highlight
 inline const sf::Color Ink{246, 232, 200};      // primary text
 inline const sf::Color InkBright{255, 246, 222}; // text on hover / active
 inline const sf::Color InkMuted{181, 166, 137};  // secondary text
-inline const sf::Color InkFaint{124, 114, 96};   // disabled text
+inline const sf::Color InkFaint{156, 146, 128};  // disabled text
 
 inline const sf::Color Plate{12, 17, 18};      // panel body
 inline const sf::Color PlateDeep{6, 10, 11};   // recessed slots
@@ -133,6 +140,8 @@ void drawToggleSwitch(
     sf::RenderWindow& window, const sf::Font& font, sf::FloatRect bounds,
     bool on, bool hovered, bool focused);
 
+// Normalize whitespace for a single row without modifying its stored value.
+std::string singleLineText(std::string value);
 std::string elideToWidth(sf::Font& font, const std::string& value, unsigned int size, float maxWidth);
 void drawText(
     sf::RenderWindow& window,
@@ -251,9 +260,8 @@ void drawBrassFrame(
     float cut,
     sf::Color color,
     float thickness = 1.0f);
-// Shared thin steel perimeter used by every non-title menu surface, with small
-// thorn/branch and violet-jewel accents at deliberate anchor points.
-void drawMenuFrame(sf::RenderWindow& window);
+// Dense screens keep just the perimeter so controls can use the corners.
+void drawMenuFrame(sf::RenderWindow& window, bool ornate);
 // Keyboard focus indicator. Draw it around whatever currently owns the caret or
 // the arrow keys; nothing else in the palette uses this pale brass ring.
 void drawFocusRing(
@@ -263,6 +271,8 @@ void drawFocusRing(
     float cut,
     float phase = 0.0f,
     sf::Color color = palette::FocusBright);
+// For adjacent tabs and controls contained inside another field.
+void drawInsetFocusRing(sf::RenderWindow& window, sf::FloatRect bounds, float cut);
 void drawVerticalGradient(
     sf::RenderWindow& window,
     sf::FloatRect rect,
@@ -296,7 +306,11 @@ void drawSeparatorRule(sf::RenderWindow& window, sf::Vector2f position, float wi
 // `ornament = false` drops the centre lozenge. Use it for row dividers inside a
 // list or a settings panel; keep the ornament for section breaks.
 void drawSeparatorRule(sf::RenderWindow& window, sf::Vector2f position, float width, bool ornament);
-std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsigned int size, float maxWidth);
+// Card names keep whole words for the fitted name band. Paragraphs can break
+// long tokens and balance a single trailing word with the preceding line.
+enum class TextWrap { Words, Paragraph };
+std::vector<std::string> wrapText(sf::Font& font, const std::string& value, unsigned int size,
+                                  float maxWidth, TextWrap mode = TextWrap::Words);
 float drawWrappedText(
     sf::RenderWindow& window,
     sf::Font& font,

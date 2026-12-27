@@ -1,14 +1,5 @@
     auto drawAdminTools = [&]() {
-        adminTabs.draw(window);
-        drawText(
-            window,
-            font,
-            "Signed in as " + signedInLabel(),
-            14,
-            {452.0f, 22.0f},
-            sf::Color(178, 186, 202),
-            212.0f);
-        drawText(window, font, "Admin only", 14, {452.0f, 44.0f}, sf::Color(248, 214, 112), 212.0f);
+        drawAdminHeader("Admin only");
         adminBackButton.draw(window);
 
         // Each tool becomes a discrete card rather than a button with two loose
@@ -24,7 +15,7 @@
                 palette::SteelDim,
                 false,
                 6.0f);
-            drawWrappedText(window, font, body, 15, {288.0f, top + 30.0f},
+            drawWrappedText(window, font, body, 15, {288.0f, top + 38.0f},
                             sf::Color(214, 202, 176), 448.0f);
         };
 
@@ -32,13 +23,11 @@
         drawText(window, font, "TOOLS", 12, {46.0f, 88.0f}, sf::Color(154, 169, 174));
 
         drawToolCard(112.0f,
-                     "Free-play board with every card in the database. Place any card for "
-                     "either player.");
+                     "Place any card on the board for either player.");
         adminSandboxButton.draw(window);
 
         drawToolCard(212.0f,
-                     "Create and edit cards, abilities and their stat fields on the card "
-                     "server.");
+                     "Create and edit cards, abilities and stats on the card server.");
         adminCardEditorButton.draw(window);
 
         // The card server endpoint used to be a loose grey sentence under the
@@ -58,5 +47,5 @@
         drawEnvironmentRow(424.0f, "Card server", endpointText(clientConfig().card));
         drawEnvironmentRow(450.0f, "Game server", clientConfig().gameServerHost);
 
-        window.draw(messageText);
+        drawMenuNotice();
     };

@@ -385,37 +385,10 @@ DetailRows deckEditorCardDetails(const card_data::Card& card)
     const bool hero = game_data::isHeroCard(card);
     const bool unit = card.type == "Unit" || hero;
 
-    if (hero)
-    {
-        details.push_back({"Rarity: " + cardRarityLabel(card), cardRarityColor(card)});
-        details.push_back({"Hero cost: " + std::to_string(game_data::cardInt(card, "heroCost", 0)),
-                           sf::Color(248, 214, 112)});
-    }
-    else
-    {
-        details.push_back({"Rarity: " + cardRarityLabel(card), cardRarityColor(card)});
-        details.push_back({"Cost: " + std::to_string(game_data::cardInt(card, "cost", 0)) + " Resources",
-                           sf::Color(150, 210, 235)});
-    }
-    details.push_back({"Deck limit: " + std::to_string(game_data::cardDeckLimit(card)),
-                       sf::Color(248, 214, 112)});
-
+    // The card face and summary own the printed stats, tags and rules.
+    // The inspector adds a full copy to these rows only for shortened fields.
     if (unit)
     {
-        if (!card.traits.empty())
-        {
-            details.push_back({"Traits: " + joinStrings(card.traits, ", "),
-                               sf::Color(248, 214, 112)});
-        }
-        if (!card.keywords.empty())
-        {
-            details.push_back({"Keywords: " + joinStrings(card.keywords, ", "),
-                               sf::Color(146, 206, 226)});
-        }
-        if (!card.passives.empty())
-        {
-            details.push_back({"Passives: " + joinStrings(card.passives, ", "), sf::Color(195, 167, 235)});
-        }
         if (game_data::hasKeyword(card.passives, "berserk"))
             details.push_back({"Berserk - Gain 1 Power while below full Health.", sf::Color(195, 167, 235)});
         if (game_data::hasKeyword(card.passives, "dive attack"))
@@ -442,7 +415,6 @@ DetailRows deckEditorCardDetails(const card_data::Card& card)
             details.push_back({"Swarm: +1 Power for each adjacent unit with the same name, on either side. Diagonals count; each large unit counts once. The bonus lasts only while adjacent.",
                                sf::Color(146, 206, 226)});
         }
-        details.push_back({"Health: " + std::to_string(gameCard.health), sf::Color(224, 210, 176)});
         if (!hero)
         {
             details.push_back({
@@ -685,16 +657,31 @@ DetailRows deckEditorCardDetails(const card_data::Card& card)
         }
     }
 
+    // Use player-facing descriptions for the common catalog fields. The
+    // board footprint uses the same normalized dimensions as deployment.
+    if (unit && std::any_of(card.integerValues.begin(), card.integerValues.end(),
+        [](const auto& item) { return item.key == "width" || item.key == "height"; }))
+    {
+        details.push_back({"Footprint: " + std::to_string(gameCard.width) + " x " +
+            std::to_string(gameCard.height), sf::Color(190, 198, 214)});
+    }
     for (const card_data::KeyIntPair& item : card.integerValues)
     {
+        if (unit && (item.key == "width" || item.key == "height")) continue;
         if (!isHiddenCardDetailKey(item.key))
         {
-            details.push_back({item.key + ": " + std::to_string(item.value), sf::Color(190, 198, 214)});
+            const std::string label = item.key == "moveRange" ? "Move range"
+                : item.key == "attackRange" ? "Attack range" : item.key;
+            details.push_back({label + ": " + std::to_string(item.value), sf::Color(190, 198, 214)});
         }
     }
     for (const card_data::KeyStringPair& item : card.stringValues)
     {
-        if (!isHiddenCardDetailKey(item.key))
+        if (item.key == "description") continue;
+        if (item.key == "movePattern")
+            details.push_back({"Movement: " + game_data::movePatternName(game_data::parseMovePattern(item.value)),
+                               sf::Color(190, 198, 214)});
+        else if (!isHiddenCardDetailKey(item.key))
         {
             details.push_back({item.key + ": " + item.value, sf::Color(190, 198, 214)});
         }

@@ -51,6 +51,11 @@ const sf::Color Bad(225, 104, 88);
 
 constexpr sf::Vector2f MapPosition{20.0f, 78.0f};
 constexpr sf::Vector2f MapSize{560.0f, 373.3333f};
+// Region centers are the numbers printed on the map. Leave room for the
+// number above each name, even inside the green deployment rings.
+constexpr sf::Vector2f MapPinOffset{0.0f, -18.0f};
+constexpr float PlacementRingRadius = 9.0f;
+constexpr sf::FloatRect EventBack{{20.0f, 15.0f}, {140.0f, 36.0f}};
 // 70px pitch with a 62px plate: drawBeveledPlate's usable band is height-18, so a
 // two-line row needs 62 to keep the badges clear of its inner rule.
 constexpr float EventRowY = 116.0f;
@@ -66,6 +71,18 @@ constexpr float CardRowY = 180.0f;
 constexpr float CardRowHeight = 48.0f;
 constexpr std::size_t VisibleCardRows = 6;
 constexpr std::size_t VisibleEventDeckRows = 6;
+constexpr float EventDeckTop = 148.0f;
+constexpr float EventDeckPitch = 40.0f;
+constexpr sf::FloatRect EventDeckPager{{596.0f, 386.0f}, {176.0f, 18.0f}};
+constexpr sf::FloatRect EventAction{{606.0f, 409.0f}, {158.0f, 33.0f}};
+constexpr sf::FloatRect ArmySetup{{606.0f, 473.0f}, {158.0f, 32.0f}};
+constexpr sf::FloatRect RemovePlacement{{606.0f, 514.0f}, {158.0f, 32.0f}};
+constexpr sf::FloatRect EmptyArmySetup{{310.0f, 476.0f}, {180.0f, 38.0f}};
+
+sf::FloatRect eventDeckRow(std::size_t row)
+{
+    return {{596.0f, EventDeckTop + static_cast<float>(row) * EventDeckPitch}, {176.0f, 36.0f}};
+}
 
 sf::FloatRect rect(float x, float y, float width, float height)
 {
@@ -93,23 +110,9 @@ void drawText(
     drawCrispText(window, text);
 }
 
-std::string elide(sf::Font& font, std::string value, unsigned int size, float width)
+std::string elide(sf::Font& font, const std::string& value, unsigned int size, float width)
 {
-    sf::Text text(font, value, size);
-    if (text.getLocalBounds().size.x <= width)
-    {
-        return value;
-    }
-    while (!value.empty())
-    {
-        value.pop_back();
-        text.setString(value + "...");
-        if (text.getLocalBounds().size.x <= width)
-        {
-            return value + "...";
-        }
-    }
-    return "...";
+    return bayou::client::elideToWidth(font, value, size, width);
 }
 
 void drawPanel(sf::RenderWindow& window, sf::FloatRect bounds, sf::Color fill = Panel)
@@ -242,6 +245,14 @@ void drawTextRight(
 }
 
 // A small filled pill. Used for phase state and for the joined marker.
+sf::Color brighten(sf::Color color, int amount)
+{
+    const auto channel = [amount](std::uint8_t value) {
+        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(value) + amount, 0, 255));
+    };
+    return {channel(color.r), channel(color.g), channel(color.b), color.a};
+}
+
 void drawBadge(
     sf::RenderWindow& window,
     sf::Font& font,
@@ -262,7 +273,10 @@ void drawBadge(
         sf::Color(color.r, color.g, color.b, 190),
         3.0f);
 
-    text.setFillColor(color);
+    // The flag color works on the frame but can be very dark as small type.
+    // Raise only the text, keeping the tint and outline tied to the map.
+    const int brightness = (3 * color.r + 6 * color.g + color.b) / 10;
+    text.setFillColor(brighten(color, std::max(0, 160 - brightness)));
     centerButtonText(text, position + sf::Vector2f(width, height) * 0.5f);
     drawCrispText(window, text);
 }
@@ -354,14 +368,6 @@ sf::Color playerColor(std::uint8_t index, std::uint8_t alpha = 255)
     return {color.r, color.g, color.b, alpha};
 }
 
-sf::Color brighten(sf::Color color, int amount)
-{
-    const auto channel = [amount](std::uint8_t value) {
-        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(value) + amount, 0, 255));
-    };
-    return {channel(color.r), channel(color.g), channel(color.b), color.a};
-}
-
 // The interface is laid out in a 4:3 logical space that is letterboxed on a
 // wider display, so a wash drawn in logical coordinates stops at x=0 and x=800
 // and leaves a hard vertical seam against the full-bleed backdrop. Painting
@@ -444,7 +450,7 @@ void drawFlagCloth(
 void drawControlFlag(sf::RenderWindow& window, sf::Vector2f regionCenter, sf::Color color)
 {
     const sf::Vector2f poleTop = regionCenter + sf::Vector2f(-11.0f, -24.0f);
-    const sf::Vector2f poleBottom = regionCenter + sf::Vector2f(-11.0f, 9.0f);
+    const sf::Vector2f poleBottom = regionCenter + sf::Vector2f(-11.0f, 2.0f);
 
     sf::CircleShape groundShadow(10.0f);
     groundShadow.setOrigin({10.0f, 3.0f});
@@ -597,6 +603,9 @@ public:
 
         accessToken.clear();
         captureMode = true;
+        pendingEvents.reset();
+        pendingLoadout.reset();
+        pendingState.reset();
         joinSetupActive = joinConfirmationVisible = returnToEventAfterLoadout = false;
         ordersDirty = false;
         exitOrdersConfirmationVisible = false;
@@ -647,7 +656,7 @@ public:
         addEvent(45, "Harrowing of Frostbourne", conquest_data::EventPhase::Planning,
                  5, 5, false, 0, 22 * 60 * 60);
         addEvent(46, "Winter Court Ascendant", conquest_data::EventPhase::Complete,
-                 12, 6, true, 0, 0, "gallowglass");
+                 12, 6, true, 0, 0, "WillowmereWatchmanOfTheWestMarsh");
 
         decks.clear();
         static constexpr const char* DeckNames[] = {
@@ -699,6 +708,34 @@ public:
         army.deckIds = {100, 101, 102, 103, 104};
         savedArmyDeckIds = army.deckIds;
 
+        // Deferred results keep the real loading layouts visible across
+        // warmup frames without contacting a service.
+        if (key == "conquest-events-loading")
+        {
+            view = View::Events;
+            events.clear();
+            pendingEvents.emplace(std::async(std::launch::deferred, [] { return ConquestEventListResult{}; }));
+            status = "Refreshing campaigns";
+            return;
+        }
+        if (key == "conquest-loadouts-loading")
+        {
+            view = View::Loadout;
+            decks.clear();
+            army.deckIds.clear();
+            savedArmyDeckIds.clear();
+            selectedDeck.reset();
+            pendingLoadout.emplace(std::async(std::launch::deferred, [] { return ConquestLoadoutResult{}; }));
+            status = "Refreshing your army";
+            return;
+        }
+        if (key == "conquest-map-loading")
+        {
+            view = View::Event;
+            pendingState.emplace(std::async(std::launch::deferred, [] { return ConquestEventStateResult{}; }));
+            status = "Refreshing the map";
+            return;
+        }
         if (key == "conquest")
         {
             view = View::Events;
@@ -761,7 +798,7 @@ public:
             player.ordersSubmitted = i % 2 == 0;
             player.eliminated = i == 5;
             player.reinforcementsAvailable = i == 0 ? 2 : 1;
-            player.nextReinforcementAt = i == 0 ? 0 : now + 3600;
+            player.nextReinforcementAt = i == 0 && key != "conquest-cooldown" ? 0 : now + 3600;
             eventState.players.push_back(player);
         }
 
@@ -859,10 +896,29 @@ public:
         selectedEventDeckId = 900;
         status.clear();
         forceEndConfirmationVisible = key == "conquest-force-end";
+        if (key == "conquest-registration-region" || key == "conquest-resolving" ||
+            key == "conquest-complete")
+        {
+            const bool complete = key == "conquest-complete";
+            eventState.summary = events[complete ? 5 : key == "conquest-resolving" ? 2 : 1];
+            eventState.summary.joined = true;
+            if (key != "conquest-resolving") eventState.battles.clear();
+            plannedOrders.clear();
+        }
+        if (key == "conquest-reserve")
+        {
+            eventState.decks.front().deployed = false;
+            plannedOrders.erase(eventState.decks.front().id);
+            eventState.battles.clear();
+        }
         if (key == "conquest-deck-edit") beginEdit(decks.front());
         if (key == "conquest-orders-unsaved" || key == "conquest-orders-exit")
         {
             ordersDirty = true;
+            // Include short, nearly vertical routes across neighboring labels.
+            plannedOrders[900] = 10;
+            plannedOrders[901] = 4;
+            plannedOrders[902] = 15;
             exitOrdersConfirmationVisible = key == "conquest-orders-exit";
         }
 
@@ -1127,14 +1183,14 @@ private:
 
     void drawStatusBar(sf::RenderWindow& window)
     {
-        const sf::FloatRect bounds = rect(20.0f, 566.0f, 760.0f, 28.0f);
+        const sf::FloatRect bounds = rect(20.0f, 568.0f, 760.0f, 26.0f);
         const bool working = busy();
         const sf::Color accent = working ? Accent : statusSuccess ? Good : Bad;
         const sf::Color fill = working
             ? sf::Color(32, 28, 42, 246)
             : statusSuccess ? sf::Color(18, 39, 29, 246) : sf::Color(48, 24, 23, 246);
         drawCompactPlate(window, bounds, fill, accent, 6.0f);
-        drawBadge(window, font, {30.0f, 571.0f},
+        drawBadge(window, font, {30.0f, 572.0f},
                   working ? "WORKING" : statusSuccess ? "UPDATED" : "ERROR", accent, 10);
 
         sf::Text badgeProbe(
@@ -1142,12 +1198,9 @@ private:
         const float messageX = 30.0f + badgeProbe.getLocalBounds().size.x + 34.0f;
         if (!status.empty())
         {
-            drawText(window, font, elide(font, status, 13, 590.0f), 13,
-                     {messageX, 572.0f}, Ink);
-        }
-        if (working)
-        {
-            drawTextRight(window, font, "Working...", 12, {768.0f, 573.0f}, Accent);
+            const float available = 766.0f - messageX;
+            drawText(window, font, elide(font, status, 13, available), 13,
+                     {messageX, 573.0f}, Ink);
         }
     }
 
@@ -1828,7 +1881,7 @@ private:
         // The empty-state call to action uses this same transition. Keep its
         // destination in the existing navigation flow rather than adding a
         // one-off route for presentation.
-        if (events.empty() && !pendingEvents && audioClick(rect(310, 504, 180, 38), mouse))
+        if (events.empty() && !pendingEvents && audioClick(EmptyArmySetup, mouse))
         {
             view = View::Loadout;
             refreshLoadout();
@@ -2193,16 +2246,15 @@ private:
 
     std::optional<int> regionAt(sf::Vector2f mouse) const
     {
-        if (!audioClick(rect(MapPosition.x, MapPosition.y, MapSize.x, MapSize.y), mouse))
-        {
-            return std::nullopt;
-        }
         std::optional<int> nearest;
         float nearestDistance = 24.0f;
         for (const conquest_map::RegionDefinition& region : conquest_map::DarkRealmsRegions)
         {
             const sf::Vector2f center = mapPoint(region.centerX, region.centerY);
-            const float distance = std::hypot(mouse.x - center.x, mouse.y - center.y);
+            const sf::Vector2f pin = center + MapPinOffset;
+            const float distance = std::min(
+                std::hypot(mouse.x - center.x, mouse.y - center.y),
+                std::hypot(mouse.x - pin.x, mouse.y - pin.y));
             if (distance < nearestDistance)
             {
                 nearestDistance = distance;
@@ -2234,7 +2286,7 @@ private:
 
     void clickEvent(sf::Vector2f mouse)
     {
-        if (audioClick(rect(20, 24, 140, 36), mouse))
+        if (audioClick(EventBack, mouse))
         {
             goBack();
             return;
@@ -2261,7 +2313,7 @@ private:
             return;
         }
 
-        if (!joinedEvent() && audioClick(rect(606, 460, 158, 32), mouse))
+        if (!joinedEvent() && audioClick(ArmySetup, mouse))
         {
             returnToEventAfterLoadout = true;
             view = View::Loadout;
@@ -2269,7 +2321,7 @@ private:
             return;
         }
         if (!joinedEvent() && joinSetupActive && !pendingCommand &&
-            audioClick(rect(606, 500, 158, 32), mouse))
+            audioClick(RemovePlacement, mouse))
         {
             std::erase_if(placements, [&](const auto& placement) {
                 return selectedEventDeckId == placement.deckId;
@@ -2277,7 +2329,7 @@ private:
             setStatus("Placement removed. Select a deck, then a highlighted region.", true);
             return;
         }
-        if (audioClick(rect(606, 414, 158, 36), mouse))
+        if (audioClick(EventAction, mouse))
         {
             if (joinedEvent() && eventState.summary.phase == conquest_data::EventPhase::Planning)
                 submitOrders();
@@ -2298,7 +2350,7 @@ private:
             return;
         }
 
-        if (audioClick(rect(590, 396, 188, 16), mouse))
+        if (audioClick(EventDeckPager, mouse))
         {
             handleScroll(mouse, mouse.x >= 684 ? 1 : -1);
             return;
@@ -2312,7 +2364,7 @@ private:
             {
                 const std::size_t index = eventDeckOffset + row;
                 if (index < eventDecks.size() &&
-                    audioClick(rect(590, 146 + row * 42.0f, 188, 38), mouse))
+                    audioClick(eventDeckRow(row), mouse))
                 {
                     selectedEventDeckId = eventDecks[index]->id;
                     return;
@@ -2326,7 +2378,7 @@ private:
             {
                 const std::size_t index = eventDeckOffset + row;
                 if (index < armyDecks.size() &&
-                    audioClick(rect(590, 146 + row * 42.0f, 188, 38), mouse))
+                    audioClick(eventDeckRow(row), mouse))
                 {
                     selectedEventDeckId = static_cast<std::uint64_t>(armyDecks[index]->id);
                     return;
@@ -2348,9 +2400,12 @@ private:
             }
         }
 
-        if (const std::optional<int> region = regionAt(mouse))
+        if (audioClick(rect(MapPosition.x, MapPosition.y, MapSize.x, MapSize.y), mouse))
         {
-            selectEventRegion(*region);
+            if (const std::optional<int> region = regionAt(mouse))
+            {
+                selectEventRegion(*region);
+            }
             return;
         }
 
@@ -2764,7 +2819,7 @@ private:
             drawButton(window, font, rect(498, 64, 156, 36), "New Conquest",
                        hovered(rect(498, 64, 156, 36), mousePosition), !busy(), false);
         }
-        drawPanel(window, rect(20, 104, 760, 444));
+        drawPanel(window, rect(20, 110, 760, 432));
         if (events.empty() && !pendingEvents)
         {
             drawEventsEmptyState(window);
@@ -2772,7 +2827,7 @@ private:
         }
         if (events.empty() && pendingEvents)
         {
-            drawLoadingState(window, rect(20, 104, 760, 444),
+            drawLoadingState(window, rect(20, 110, 760, 432),
                              "Summoning campaigns...", "Reading the current war table.");
             return;
         }
@@ -2793,7 +2848,7 @@ private:
         drawEventScrollTrack(window);
 
         drawText(window, font, "Select a campaign to inspect its map, plan moves, or resume battles.",
-                 13, {24.0f, 556.0f}, Muted);
+                 13, {24.0f, 547.0f}, Muted);
     }
 
     // Without a track the list silently truncates at six rows and nothing tells
@@ -2896,8 +2951,9 @@ private:
         // Turn number carries the campaign's progress once it is under way.
         if (event.turn > 0)
         {
-            drawText(window, font, "Turn " + std::to_string(event.turn), 12,
-                     {detailX, metaCenterY - 8.0f}, Muted);
+            const std::string turn = "Turn " + std::to_string(event.turn);
+            drawText(window, font, turn, 12, {detailX, metaCenterY - 8.0f}, Muted);
+            detailX += sf::Text(font, turn, 12).getLocalBounds().size.x + 12.0f;
         }
 
         // Inset past the plate's inner rule and its right-hand rivet, which the
@@ -2906,9 +2962,15 @@ private:
         if (ended)
         {
             drawTextRight(window, font, "Final", 11, {rightEdge, bounds.position.y + 14.0f}, Muted);
-            drawTextRight(window, font,
-                          event.winner.empty() ? "No winner" : event.winner + " won",
-                          15, {rightEdge, bounds.position.y + 32.0f}, Accent);
+            unsigned int size = 15;
+            const float space = rightEdge - detailX;
+            const auto label = event.winner.empty() ? "No winner" : event.winner + " won";
+            while (size > 12 && sf::Text(font, label, size).getLocalBounds().size.x > space)
+                --size;
+            const float winnerSpace = space - sf::Text(font, " won", size).getLocalBounds().size.x - 6.0f;
+            drawTextRight(window, font, event.winner.empty() ? label :
+                          elide(font, event.winner, size, winnerSpace) + " won",
+                          size, {rightEdge, metaCenterY - size * 0.65f}, Accent);
             return;
         }
 
@@ -3000,10 +3062,8 @@ private:
     void drawEventsEmptyState(sf::RenderWindow& window)
     {
         UiContext ui{window, font, font, textures};
-        // Let the campaign art carry the empty state instead of floating as a
-        // small postcard in a mostly black panel. This stays inside the same
-        // panel and leaves the existing Army Setup hitbox exactly where it is.
-        const sf::FloatRect art(rect(74.0f, 114.0f, 652.0f, 430.0f));
+        // Frame the illustration separately from the navigation and footer.
+        const sf::FloatRect art(rect(88.0f, 120.0f, 624.0f, 412.0f));
         drawBeveledPlate(window, art.position - sf::Vector2f(4.0f, 4.0f),
                          art.size + sf::Vector2f(8.0f, 8.0f),
                          sf::Color(10, 15, 16, 242), Accent, false, 9.0f);
@@ -3021,19 +3081,18 @@ private:
         }
         drawVerticalScrim(ui, art, sf::Color(4, 8, 11, 0), sf::Color(4, 7, 10, 232));
 
+        // The painted map contains its own region names. Back the copy with
+        // a solid panel so those names never show through the instructions.
+        drawCompactPlate(window, rect(100, 130, 201, 25), sf::Color(8, 15, 17), Line, 5.0f);
         drawText(window, font, "DARK REALMS  /  CAMPAIGN MAP", 11,
-                 {98.0f, 132.0f}, sf::Color(184, 204, 214));
-
-        drawSectionHeading(ui, {228.0f, 400.0f}, "The Dark Realms lie quiet", 344.0f);
-
-        drawWrappedText(
-            window, font,
-            "No campaign is mustering right now. Build the army you will march "
-            "with, and you will be ready the moment the next war is called.",
-            14, {220.0f, 432.0f}, sf::Color(210, 215, 213), 360.0f);
-
-        drawButton(window, font, rect(310, 504, 180, 38), "Army Setup",
-                   hovered(rect(310, 504, 180, 38), mousePosition), true, true);
+                 {114.0f, 135.0f}, sf::Color(184, 204, 214));
+        drawCompactPlate(window, rect(176, 390, 448, 136), sf::Color(10, 17, 19), Line, 8.0f);
+        drawSectionHeading(ui, {200.0f, 396.0f}, "The Dark Realms lie quiet", 400.0f);
+        drawWrappedText(window, font,
+            "No campaign is mustering. Build your army so you're ready when the next war is called.",
+            14, {200.0f, 430.0f}, sf::Color(210, 215, 213), 400.0f);
+        drawButton(window, font, EmptyArmySetup, "Army Setup",
+                   hovered(EmptyArmySetup, mousePosition), true, true);
     }
 
     void clickEventCreate(sf::Vector2f mouse)
@@ -3084,16 +3143,16 @@ private:
             rect(52.0f, 338.0f, 176.0f, 106.0f),
             97,
             sf::Color(176, 194, 198, 188));
-        drawText(window, font, "REALM DOSSIER", 12, {254.0f, 340.0f}, PrimaryVioletEdge);
-        drawText(window, font, "Dark Realms", 23, {254.0f, 361.0f}, Ink);
+        drawText(window, font, "REALM DOSSIER", 12, {254.0f, 336.0f}, PrimaryVioletEdge);
+        drawText(window, font, "Dark Realms", 23, {254.0f, 357.0f}, Ink);
         drawText(window, font, "20 regions  /  5-deck armies  /  up to 12 commanders",
                  13, {254.0f, 393.0f}, Accent);
         drawText(window, font,
                  "Registration opens immediately. The current card catalog is sealed",
-                 13, {254.0f, 418.0f}, Muted);
+                 13, {254.0f, 411.0f}, Muted);
         drawText(window, font,
                  "at muster so later edits cannot alter battles already underway.",
-                 13, {254.0f, 437.0f}, Muted);
+                 13, {254.0f, 429.0f}, Muted);
         drawButton(window, font, rect(566, 464, 186, 42), "Create Conquest",
                     hovered(rect(566, 464, 186, 42), mousePosition), !pendingCommand, true);
     }
@@ -3142,9 +3201,8 @@ private:
                                             decks[index].id) != army.deckIds.end();
             if (marching)
             {
-                // Keep the marching state as a small green seal in the outer
-                // margin; a word badge would compete with the roster's curve.
-                drawStud(window, bounds.position + sf::Vector2f(7.0f, bounds.size.y * 0.5f), 2.8f, Good);
+                // Use the same space above the cost curve as the army slot number.
+                drawStud(window, bounds.position + sf::Vector2f(bounds.size.x - 54.0f, 13.0f), 3.5f, Good);
             }
         }
         if (decks.empty() && !pendingLoadout)
@@ -3178,9 +3236,8 @@ private:
                 UiContext ui{window, font, font, textures};
                 drawDeckRosterRow(ui, bounds, summarizeDeck(found->deck, catalog),
                                    isSelected, hovered(bounds, mousePosition));
-                // The order is semantic, not merely the list's visual order,
-                // so stamp it onto the roster card without sacrificing its art.
-                drawBadge(window, font, bounds.position + sf::Vector2f(8.0f, 7.0f),
+                // Keep the formation number above the curve, clear of the portrait.
+                drawBadge(window, font, bounds.position + sf::Vector2f(bounds.size.x - 68.0f, 5.0f),
                           "#" + std::to_string(slot + 1), Accent, 9);
             }
             else
@@ -3218,7 +3275,7 @@ private:
         drawText(window, font,
                  armyChanged ? "Unsaved army. Save Army to continue, or Undo Changes to restore it."
                      : "1. Create a deck   2. Add to Army   3. Save Army   4. Return to your campaign",
-                 13, {24.0f, 550.0f}, Muted);
+                 13, {24.0f, 544.0f}, Muted);
     }
 
     void drawDeckEditor(sf::RenderWindow& window)
@@ -3307,18 +3364,21 @@ private:
         const int nonHeroes = static_cast<int>(std::count_if(
             resolved.begin(), resolved.end(),
             [](const card_data::Card& card) { return !game_data::isHeroCard(card); }));
+        const int heroes = static_cast<int>(editingDeck.deck.cardTitles.size()) - nonHeroes;
         drawText(window, font,
-                 std::to_string(nonHeroes) + "/20 cards  |  " +
-                 std::to_string(static_cast<int>(editingDeck.deck.cardTitles.size()) - nonHeroes) + " heroes",
-                 15, {24.0f, 548.0f}, Muted);
+                 std::to_string(nonHeroes) + "/20 cards  |  " + std::to_string(heroes) +
+                     (heroes == 1 ? " hero" : " heroes"),
+                 15, {24.0f, 545.0f}, Muted);
     }
 
     void drawEvent(sf::RenderWindow& window)
     {
-        drawButton(window, font, rect(20, 24, 140, 36), "Back to Events",
-                   hovered(rect(20, 24, 140, 36), mousePosition));
-        drawText(window, font, joinedEvent() ? "Esc: back / still joined" : "Esc: back / preview only",
-                 10, {22, 64}, Muted);
+        drawButton(window, font, EventBack, "Back to Events", hovered(EventBack, mousePosition));
+        const bool complete = eventState.summary.phase == conquest_data::EventPhase::Complete;
+        const bool loading = eventState.summary.name.empty();
+        drawText(window, font, complete || loading ? "Esc: back to events" :
+                 joinedEvent() ? "Esc: back / still joined" : "Esc: back / preview only",
+                 11, {22, 56}, Muted);
         drawButton(window, font, rect(666, 24, 114, 36), "Refresh",
                    hovered(rect(666, 24, 114, 36), mousePosition), !pendingState);
         const bool canForceEnd = accountIsAdmin && eventState.summary.id != 0 &&
@@ -3330,10 +3390,10 @@ private:
                        hovered(rect(530, 24, 124, 36), mousePosition), !pendingCommand, false, true);
         }
         drawText(window, font,
-                  elide(font, eventState.summary.name.empty() ? "Loading campaign..." : eventState.summary.name,
+                  elide(font, loading ? "Campaign Map" : eventState.summary.name,
                        22, canForceEnd ? 345.0f : 475.0f),
                  22, {174.0f, 13.0f}, Accent);
-        if (!eventState.summary.name.empty())
+        if (!loading)
         {
             const conquest_data::EventPhase phase = eventState.summary.phase;
             drawBadge(window, font, {174.0f, 44.0f}, phaseBadge(phase), phaseColor(phase));
@@ -3341,9 +3401,9 @@ private:
             float detailX = 174.0f + badgeProbe.getLocalBounds().size.x + 16.0f + 10.0f;
             if (eventState.summary.turn > 0)
             {
-                drawText(window, font, "Turn " + std::to_string(eventState.summary.turn), 13,
-                         {detailX, 46.0f}, Muted);
-                detailX += 56.0f;
+                const std::string turn = "Turn " + std::to_string(eventState.summary.turn);
+                drawText(window, font, turn, 13, {detailX, 46.0f}, Muted);
+                detailX += sf::Text(font, turn, 13).getLocalBounds().size.x + 14.0f;
             }
 
             // The countdown was previously shown only during registration, so a
@@ -3352,7 +3412,17 @@ private:
             const std::int64_t deadline = phase == conquest_data::EventPhase::Registration
                 ? eventState.summary.registrationEndsAt : eventState.summary.turnEndsAt;
             const std::string duration = remainingDurationText(deadline);
-            if (!duration.empty())
+            if (complete)
+            {
+                const auto& winner = eventState.summary.winner;
+                const auto label = winner.empty() ? "No winner" : "Winner: " + winner;
+                const float space = 652.0f - detailX;
+                unsigned int size = 13;
+                while (size > 10 && sf::Text(font, label, size).getLocalBounds().size.x > space)
+                    --size;
+                drawText(window, font, label, size, {detailX, 53.0f - size * 0.55f}, Ink, space);
+            }
+            else if (!duration.empty())
             {
                 const std::string caption = deadlineCaption(phase);
                 const bool urgent = duration.find('d') == std::string::npos &&
@@ -3382,7 +3452,6 @@ private:
             luminanceLift.setFillColor(sf::Color(126, 148, 164, 18));
             window.draw(luminanceLift);
         }
-        drawOwnership(window);
         drawRegionMarkers(window);
         drawEventDeckPanel(window);
         drawBattlePanel(window);
@@ -3476,11 +3545,38 @@ private:
         }
     }
 
+    static sf::VertexArray mapRoute(sf::Vector2f origin, sf::Vector2f target)
+    {
+        // Steep connections pass through the number and name below the upper
+        // pin. Bow them sideways, tapering to a straight line across a full
+        // column. Reversing an order traces the same path in reverse.
+        const sf::Vector2f delta = target - origin;
+        const float width = std::abs(delta.x);
+        const float bend = std::abs(delta.y) > width * 0.72f
+            ? std::copysign(42.0f * std::max(0.0f, 1.0f - width / 100.0f), delta.x * delta.y)
+            : 0.0f;
+        const int steps = bend == 0.0f ? 1 : 16;
+        const sf::Color gold(255, 230, 150, 205);
+        sf::VertexArray route(sf::PrimitiveType::TriangleStrip);
+        for (int step = 0; step <= steps; ++step)
+        {
+            const float t = static_cast<float>(step) / static_cast<float>(steps);
+            const sf::Vector2f point = origin + delta * t +
+                sf::Vector2f{4.0f * bend * t * (1.0f - t), 0.0f};
+            const sf::Vector2f normal{-delta.y, delta.x + 4.0f * bend * (1.0f - 2.0f * t)};
+            const sf::Vector2f edge = normal.normalized() * 1.25f;
+            route.append({point - edge, gold});
+            route.append({point + edge, gold});
+        }
+        return route;
+    }
+
     void drawRegionMarkers(sf::RenderWindow& window)
     {
         // Secret orders are visible only for this client in EventState and in
         // the local plan. Draw every projected route so the whole simultaneous
         // turn can be reviewed before it is committed.
+        std::vector<sf::Vector2f> destinations;
         for (const conquest_data::EventDeckState& deck : eventState.decks)
         {
             if (deck.owner != username || !deck.deployed || deck.eliminated)
@@ -3499,42 +3595,38 @@ private:
             {
                 continue;
             }
-            const sf::Vector2f origin = mapPoint(originRegion->centerX, originRegion->centerY);
-            const sf::Vector2f target = mapPoint(destinationRegion->centerX, destinationRegion->centerY);
-            const sf::Vector2f delta = target - origin;
-            const float length = std::hypot(delta.x, delta.y);
-            sf::RectangleShape route({length, 2.5f});
-            route.setOrigin({0.0f, 1.25f});
-            route.setPosition(origin);
-            route.setRotation(sf::radians(std::atan2(delta.y, delta.x)));
-            route.setFillColor(sf::Color(255, 230, 150, 205));
-            window.draw(route);
+            const sf::Vector2f origin = mapPoint(originRegion->centerX, originRegion->centerY) + MapPinOffset;
+            const sf::Vector2f target = mapPoint(destinationRegion->centerX, destinationRegion->centerY) + MapPinOffset;
+            window.draw(mapRoute(origin, target));
+            if (selectedRegionId != destination)
+            {
+                destinations.push_back(target);
+            }
+        }
 
+        // Keep the path behind the flags, with an open destination ring on top.
+        // The selected region has its own brighter rim.
+        drawOwnership(window);
+        for (const auto target : destinations)
+        {
             sf::CircleShape destinationMarker(7.0f);
             destinationMarker.setOrigin({7.0f, 7.0f});
             destinationMarker.setPosition(target);
-            destinationMarker.setFillColor(sf::Color(255, 230, 150, 70));
-            destinationMarker.setOutlineThickness(2.0f);
-            destinationMarker.setOutlineColor(Accent);
+            destinationMarker.setFillColor(sf::Color::Transparent);
+            destinationMarker.setOutlineThickness(1.5f);
+            destinationMarker.setOutlineColor(sf::Color(255, 230, 150));
             window.draw(destinationMarker);
         }
 
-        // The map art already names every territory just below its centre. A
-        // numbered disc drawn at that centre sat straight on top of the label
-        // in all twenty regions, and the id it showed is not something a player
-        // ever needs -- the battle panel names regions now. So: no discs, no
-        // numbers. Uncontrolled regions get a small neutral pin, controlled
-        // ones are marked by their owner's flag, and selection is shown by a
-        // caret above the region where nothing can collide with it.
         for (const conquest_map::RegionDefinition& region : conquest_map::DarkRealmsRegions)
         {
-            const sf::Vector2f center = mapPoint(region.centerX, region.centerY);
+            const sf::Vector2f marker = mapPoint(region.centerX, region.centerY) + MapPinOffset;
             if (!joinedEvent() && joinSetupActive && selectedEventDeckId &&
                 placementError(*selectedEventDeckId, region.id).empty())
             {
-                sf::CircleShape target(15.0f);
-                target.setOrigin({15, 15});
-                target.setPosition(center + sf::Vector2f(0, -4));
+                sf::CircleShape target(PlacementRingRadius);
+                target.setOrigin({PlacementRingRadius, PlacementRingRadius});
+                target.setPosition(marker);
                 target.setFillColor(sf::Color(111, 210, 137, 45));
                 target.setOutlineColor(Good);
                 target.setOutlineThickness(2);
@@ -3544,7 +3636,7 @@ private:
             {
                 sf::CircleShape pin(4.0f);
                 pin.setOrigin({4.0f, 4.0f});
-                pin.setPosition(center + sf::Vector2f(0.0f, -4.0f));
+                pin.setPosition(marker);
                 pin.setFillColor(sf::Color(14, 16, 16, 215));
                 pin.setOutlineThickness(1.25f);
                 pin.setOutlineColor(sf::Color(202, 220, 226, 225));
@@ -3552,7 +3644,7 @@ private:
             }
             if (selectedRegionId == region.id)
             {
-                drawSelectionHalo(window, center);
+                drawSelectionHalo(window, marker);
             }
         }
 
@@ -3578,7 +3670,8 @@ private:
             piece.setOrigin({4.5f, 4.5f});
             piece.setPosition(
                 mapPoint(region->centerX, region->centerY) +
-                sf::Vector2f(17.0f + static_cast<float>(slot) * 10.0f, -13.0f));
+                sf::Vector2f(21.0f + static_cast<float>(slot % 3) * 11.0f,
+                             -16.0f + static_cast<float>(slot / 3) * 11.0f));
             piece.setFillColor(playerColor(*colorIndex));
             piece.setOutlineThickness(isSelected ? 2.0f : 1.0f);
             piece.setOutlineColor(isSelected ? Accent : sf::Color(10, 10, 10, 230));
@@ -3597,7 +3690,7 @@ private:
             piece.setOrigin({5.5f, 5.5f});
             piece.setPosition(
                 mapPoint(region->centerX, region->centerY) +
-                sf::Vector2f(17.0f + static_cast<float>(slot) * 10.0f, -13.0f));
+                MapPinOffset + sf::Vector2f(21.0f + static_cast<float>(slot) * 15.0f, 0.0f));
             piece.setFillColor(Good);
             piece.setOutlineThickness(1.5f);
             piece.setOutlineColor(Accent);
@@ -3605,15 +3698,9 @@ private:
         }
     }
 
-    // Selection as a soft brass halo bloomed around the region rather than a
-    // marker placed near it. Anything drawn above a region lands on the label of
-    // the region above -- the map is packed tightly enough that only a glow
-    // centred on the territory itself collides with nothing.
-    void drawSelectionHalo(sf::RenderWindow& window, sf::Vector2f regionCenter)
+    // The rim is centered on the pin. The surrounding glow stays translucent.
+    void drawSelectionHalo(sf::RenderWindow& window, sf::Vector2f origin)
     {
-        // Biased up a few pixels: centred exactly, the rim reached the top of
-        // the region's baked-in name and the flag pole beside it.
-        const sf::Vector2f origin = regionCenter + sf::Vector2f(0.0f, -3.0f);
         constexpr int Rings = 6;
         for (int ring = Rings; ring > 0; --ring)
         {
@@ -3650,8 +3737,8 @@ private:
             drawText(window, font, "Entry: " + std::to_string(conquest_data::ConquestEntryFeeCoins) +
                 " coins at confirmation", 12, {598, 384}, Muted, 174);
             const bool open = eventState.summary.phase == conquest_data::EventPhase::Registration;
-            drawButton(window, font, rect(606,414,158,36), open ? "Set Up & Join" : "Entry Closed",
-                hovered(rect(606,414,158,36),mousePosition), open && !busy(), true);
+            drawButton(window, font, EventAction, open ? "Set Up & Join" : "Entry Closed",
+                hovered(EventAction,mousePosition), open && !busy(), true);
             return;
         }
         drawText(window, font, joinedEvent() ? "Your Army" : "2. Place Your Decks", 17,
@@ -3667,30 +3754,21 @@ private:
                 ? "Army defeated"
                 : std::to_string(player->controlledRegions) + " regions held, " +
                     std::to_string(reserveCount) + " in reserve";
-            drawText(window, font, armyStatus, 12, {598.0f, 115.0f},
+            drawText(window, font, armyStatus, 12, {598.0f, 111.0f},
                      player->eliminated ? Bad : Muted);
             drawText(window, font, ordersDirty ? "Unsaved orders" :
+                     eventState.summary.phase == conquest_data::EventPhase::Complete
+                         ? "Final standings" :
                      eventState.summary.phase == conquest_data::EventPhase::Planning
                          ? player->ordersSubmitted ? "Orders submitted" : "Choose moves, then submit"
                          : "Joined - campaign active",
-                     11, {598, 130}, ordersDirty ? Accent : Good);
-            if (!player->eliminated && player->nextReinforcementAt > 0)
-            {
-                const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
-                    std::chrono::system_clock::now().time_since_epoch()).count();
-                if (player->nextReinforcementAt > now)
-                {
-                    drawText(window, font,
-                             "Cooldown: " + remainingText(player->nextReinforcementAt),
-                             11, {598.0f, 450.0f}, Muted);
-                }
-            }
+                     11, {598, 127}, ordersDirty ? Accent : Good);
         }
         else
         {
             drawText(window, font, std::to_string(placements.size()) + " / 2 placed (1 required)",
-                     12, {598.0f, 115.0f}, placements.empty() ? Muted : Good);
-            drawText(window, font, "Select deck, then green ring", 11, {598, 130}, Muted);
+                     12, {598.0f, 111.0f}, placements.empty() ? Muted : Good);
+            drawText(window, font, "Select deck, then green ring", 11, {598, 127}, Muted);
         }
 
         if (joinedEvent())
@@ -3705,7 +3783,7 @@ private:
                 }
                 const auto& deck = *eventDecks[index];
                 const bool isSelected = selectedEventDeckId == deck.id;
-                const sf::FloatRect bounds = rect(590, 146 + row * 42.0f, 188, 38);
+                const sf::FloatRect bounds = eventDeckRow(row);
                 drawCompactPlate(
                     window, bounds,
                     isSelected ? sf::Color(38, 31, 49, 240) : sf::Color(17, 24, 25, 228),
@@ -3727,10 +3805,10 @@ private:
                         moving = true;
                     }
                 }
-                drawText(window, font, elide(font, deck.deckName, 13, 172.0f), 13,
-                         bounds.position + sf::Vector2f(8.0f, 4.0f));
-                drawText(window, font, elide(font, state, 11, 172.0f), 11,
-                         bounds.position + sf::Vector2f(8.0f, 21.0f), moving ? Accent : Muted);
+                drawText(window, font, elide(font, deck.deckName, 13, bounds.size.x - 16.0f), 13,
+                         bounds.position + sf::Vector2f(8.0f, 2.0f));
+                drawText(window, font, elide(font, state, 11, bounds.size.x - 16.0f), 11,
+                         bounds.position + sf::Vector2f(8.0f, 19.0f), moving ? Accent : Muted);
             }
         }
         else
@@ -3746,19 +3824,19 @@ private:
                 const auto& deck = *armyDecks[index];
                 const bool isSelected =
                     selectedEventDeckId == static_cast<std::uint64_t>(deck.id);
-                const sf::FloatRect bounds = rect(590, 146 + row * 42.0f, 188, 38);
+                const sf::FloatRect bounds = eventDeckRow(row);
                 drawCompactPlate(
                     window, bounds,
                     isSelected ? sf::Color(38, 31, 49, 240) : sf::Color(17, 24, 25, 228),
                     isSelected ? Accent : sf::Color(49, 65, 72), 4.0f);
-                drawText(window, font, elide(font, deck.deck.name, 13, 172.0f), 13,
-                         bounds.position + sf::Vector2f(8.0f, 4.0f));
+                drawText(window, font, elide(font, deck.deck.name, 13, bounds.size.x - 16.0f), 13,
+                         bounds.position + sf::Vector2f(8.0f, 2.0f));
                 const auto placed = std::find_if(placements.begin(), placements.end(), [&](const auto& p) {
                     return p.deckId == static_cast<std::uint64_t>(deck.id);
                 });
                 drawText(window, font, placed == placements.end() ? "Not placed / reserve" :
-                         elide(font, "Placed: " + regionName(placed->regionId), 11, 172), 11,
-                         bounds.position + sf::Vector2f(8.0f, 21.0f), placed == placements.end() ? Muted : Good);
+                         elide(font, "Placed: " + regionName(placed->regionId), 11, bounds.size.x - 16.0f), 11,
+                         bounds.position + sf::Vector2f(8.0f, 19.0f), placed == placements.end() ? Muted : Good);
             }
             if (armyDecks.empty())
                 drawWrappedText(window, font, "No army saved yet. Open Army Setup below: create a deck, add it, then Save Army.",
@@ -3770,12 +3848,22 @@ private:
         // for a proper roster, which also carries who has locked in orders.
         const std::size_t rowsShown = std::min<std::size_t>(
             VisibleEventDeckRows, joinedEvent() ? selectableEventDecks().size() : armyDeckList().size());
-        if (joinedEvent()) drawPlayerLegend(window, 146.0f + static_cast<float>(rowsShown) * 42.0f + 18.0f);
+        if (joinedEvent())
+        {
+            drawPlayerLegend(window, EventDeckTop + static_cast<float>(rowsShown) * EventDeckPitch + 6.0f);
+        }
         const auto totalDecks = joinedEvent() ? selectableEventDecks().size() : armyDeckList().size();
         if (totalDecks > VisibleEventDeckRows)
-            drawText(window, font, "< Prev     " + std::to_string(eventDeckOffset + 1) + "-" +
-                     std::to_string(std::min(totalDecks, eventDeckOffset + VisibleEventDeckRows)) + "/" +
-                     std::to_string(totalDecks) + "    Next >", 11, {598, 397}, Accent);
+        {
+            const auto center = EventDeckPager.position + EventDeckPager.size * 0.5f;
+            const std::string range = std::to_string(eventDeckOffset + 1) + "-" +
+                std::to_string(std::min(totalDecks, eventDeckOffset + VisibleEventDeckRows)) + "/" +
+                std::to_string(totalDecks);
+            drawText(window, font, "< Prev", 11, EventDeckPager.position + sf::Vector2f{4.0f, 2.0f}, Accent);
+            drawCenteredText(window, font, range, 11, center, Ink);
+            drawTextRight(window, font, "Next >", 11, {EventDeckPager.position.x + EventDeckPager.size.x - 4.0f,
+                                                       EventDeckPager.position.y + 2.0f}, Accent);
+        }
 
         std::string actionLabel;
         bool actionEnabled = !pendingCommand;
@@ -3806,12 +3894,9 @@ private:
         }
         else if (eventState.summary.phase == conquest_data::EventPhase::Complete)
         {
-            actionLabel = eventState.summary.winner.empty()
-                ? "Campaign Complete"
-                : eventState.summary.winner == username
-                    ? "You Won +" +
-                        std::to_string(conquest_data::ConquestWinnerRewardCoins)
-                    : eventState.summary.winner + " Won";
+            actionLabel = !eventState.summary.winner.empty() && eventState.summary.winner == username
+                ? "You Won +" + std::to_string(conquest_data::ConquestWinnerRewardCoins)
+                : "Campaign Complete";
             actionEnabled = false;
         }
         else
@@ -3819,8 +3904,8 @@ private:
             actionLabel = "Registration Closed";
             actionEnabled = false;
         }
-        drawButton(window, font, rect(606, 414, 158, 36), actionLabel,
-                   hovered(rect(606, 414, 158, 36), mousePosition), actionEnabled, true);
+        drawButton(window, font, EventAction, actionLabel,
+                   hovered(EventAction, mousePosition), actionEnabled, true);
     }
 
     // Campaign roster: colour swatch, name, regions held, and whether that
@@ -3831,10 +3916,8 @@ private:
         {
             return;
         }
-        // Sized so a full twelve-seat roster is not silently truncated at the
-        // action button; dropping a player from the key is worse than tight rows.
         constexpr float RowHeight = 17.0f;
-        constexpr float BottomLimit = 409.0f;
+        constexpr float BottomLimit = EventAction.position.y - 5.0f;
         if (top + 16.0f + RowHeight > BottomLimit)
         {
             return;
@@ -3860,11 +3943,11 @@ private:
 
             const std::string name = isYou ? player.username + " (you)" : player.username;
             drawText(window, font, elide(font, name, 12, 108.0f), 12, {612.0f, y - 1.0f},
-                     player.eliminated ? sf::Color(120, 116, 110) : (isYou ? Accent : Ink));
+                     player.eliminated ? palette::InkFaint : (isYou ? Accent : Ink));
 
             if (player.eliminated)
             {
-                drawTextRight(window, font, "out", 11, {772.0f, y}, sf::Color(120, 116, 110));
+                drawTextRight(window, font, "out", 11, {772.0f, y}, palette::InkFaint);
             }
             else
             {
@@ -3908,15 +3991,15 @@ private:
             drawText(window, font, guidance, 13, {44, 500}, Ink, 536);
             drawText(window, font, "Preview only. Back to Events / Esc is free; no coins spent until you confirm.",
                      12, {32, 534}, Muted, 548);
-            drawButton(window, font, rect(606, 460, 158, 32), "Army Setup",
-                       hovered(rect(606, 460, 158, 32), mousePosition), !busy());
+            drawButton(window, font, ArmySetup, "Army Setup",
+                       hovered(ArmySetup, mousePosition), !busy());
             if (joinSetupActive)
             {
                 const bool placed = std::any_of(placements.begin(), placements.end(), [&](const auto& p) {
                     return selectedEventDeckId == p.deckId;
                 });
-                drawButton(window, font, rect(606, 500, 158, 32), "Remove Placement",
-                           hovered(rect(606, 500, 158, 32), mousePosition), placed && !busy());
+                drawButton(window, font, RemovePlacement, "Remove Placement",
+                           hovered(RemovePlacement, mousePosition), placed && !busy());
             }
             else if (accountIsAdmin && open)
                 drawButton(window, font, rect(606,520,158,32), "Force Start",
@@ -3930,12 +4013,14 @@ private:
         // every territory by name, so the number told the player nothing.
         // This heading has to clear the panel's inner hairline above it *and*
         // the battle rows below, which start at 492. 14px at y=470 fits both.
-        drawText(window, font, eventState.summary.phase == conquest_data::EventPhase::Registration
-                     ? "Joined - waiting for start" : region ? std::string(region->name) : "Ready Battles",
-                 14, {30.0f, 470.0f}, Accent);
+        const bool complete = eventState.summary.phase == conquest_data::EventPhase::Complete;
+        const std::string heading = region ? std::string(region->name) :
+            eventState.summary.phase == conquest_data::EventPhase::Registration
+                ? "Joined - waiting for start" : complete ? "Final Results" : "Ready Battles";
+        drawText(window, font, heading, 14, {30.0f, 470.0f}, Accent);
         if (region)
         {
-            sf::Text nameProbe(font, std::string(region->name), 14);
+            sf::Text nameProbe(font, heading, 14);
             const float captionX = 30.0f + nameProbe.getLocalBounds().size.x + 14.0f;
             if (controller.empty())
             {
@@ -3946,6 +4031,17 @@ private:
                 const std::optional<std::uint8_t> colorIndex = colorForUsername(controller);
                 drawBadge(window, font, {captionX, 469.0f}, controller,
                           colorIndex ? playerColor(*colorIndex) : Muted, 10);
+            }
+        }
+        const auto* player = currentPlayer();
+        if (!complete && player && !player->eliminated && player->nextReinforcementAt > 0)
+        {
+            const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            if (player->nextReinforcementAt > now)
+            {
+                drawText(window, font, "Cooldown: " + remainingText(player->nextReinforcementAt),
+                         11, {600.0f, 474.0f}, Muted, 166.0f);
             }
         }
         const conquest_data::EventDeckState* selected = selectedEventDeckId
@@ -3977,14 +4073,16 @@ private:
         {
             const auto* me = currentPlayer();
             const bool planning = eventState.summary.phase == conquest_data::EventPhase::Planning;
-            const std::string hint = eventState.summary.phase == conquest_data::EventPhase::Registration
+            const std::string hint = complete ? "The campaign has ended. Select a region to see who held it." :
+                eventState.summary.phase == conquest_data::EventPhase::Registration
                 ? "You're joined. Your starting army is locked in until registration closes."
                 : planning && ordersDirty ? "Unsaved orders - use Submit Orders to send this plan."
                 : planning && me && me->ordersSubmitted ? "Orders submitted. You can update them until the deadline."
                 : planning ? "Select a deck, then a touching region. Submit Orders when ready."
                 : "No battles are waiting for you this turn.";
             drawText(window, font, hint, 13, {44, 498}, planning && ordersDirty ? Accent : Ink, 544);
-            drawText(window, font, "Back to Events / Esc keeps your campaign active. Main Menu is on Events.",
+            drawText(window, font, complete ? "Press Esc to return to Events." :
+                     "Back to Events / Esc keeps your campaign active. Main Menu is on Events.",
                      12, {30, 535}, Muted, 558);
             return;
         }
@@ -4003,7 +4101,7 @@ private:
         }
         drawText(window, font,
                  battles.size() == 1 ? "1 battle ready" : std::to_string(battles.size()) + " battles ready",
-                 13, {600.0f, 505.0f}, Good);
+                 13, {600.0f, 496.0f}, Good);
     }
 };
 }

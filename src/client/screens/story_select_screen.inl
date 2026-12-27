@@ -11,7 +11,7 @@
         storySelectBackButton.setFocused(
             storyKeyboardNavigationActive && !storySpoilerConfirmationVisible &&
             storySelectKeyboardFocus == 3);
-        drawTitlePlaque(window, font, "Choose a Story", {400.0f, 48.0f}, {430.0f, 64.0f});
+        drawTitlePlaque(window, font, "Choose a Story", {400.0f, 50.0f}, {430.0f, 56.0f});
         drawCenteredText(
             window,
             font,
@@ -26,7 +26,7 @@
                                       std::string_view artPath,
                                       std::string_view summary,
                                       Button& button) {
-            constexpr sf::Vector2f panelSize{224.0f, 396.0f};
+            constexpr sf::Vector2f panelSize{224.0f, 410.0f};
             drawBeveledPlate(
                 window,
                 position,
@@ -168,13 +168,15 @@
             storySeelieButton);
 
         storySelectBackButton.draw(window, animationTime);
-        drawCenteredText(
-            window,
-            font,
-            "ARROWS/TAB: MOVE  |  ENTER: CHOOSE  |  ESC: BACK",
-            12,
-            {466.0f, 557.0f},
-            sf::Color(205, 214, 207));
+        if (messageText.getString().isEmpty())
+        {
+            drawKeyboardHintBar(window, font, "ARROWS/TAB: MOVE  |  ENTER: CHOOSE  |  ESC: BACK",
+                {466.0f, 557.0f}, 352.0f);
+        }
+        else
+        {
+            drawMenuNotice({466.0f, 557.0f}, 540.0f);
+        }
 
         if (storySpoilerConfirmationVisible)
         {

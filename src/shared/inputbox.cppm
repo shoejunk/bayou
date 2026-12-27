@@ -25,15 +25,14 @@ export struct InputBoxStyle
     float outlineThickness = 2.0f;
     unsigned int labelSize = 18;
     unsigned int textSize = 20;
-    sf::Vector2f labelOffset = {0.0f, -25.0f};
-    sf::Vector2f textOffset = {10.0f, 10.0f};
+    // Reserve room for the outer focus ring, including below capitals with tails.
+    sf::Vector2f labelOffset = {0.0f, -27.0f};
+    float textInset = 10.0f;
     sf::Vector2f cursorSize = {1.5f, 24.0f};
-    float cursorOffsetY = 8.0f;
     float selectionHeight = 24.0f;
-    float selectionOffsetY = 8.0f;
     float horizontalPadding = 20.0f;
     sf::Color errorOutline = sf::Color(196, 72, 58);
-    sf::Color placeholderColor = sf::Color(112, 104, 90);
+    sf::Color placeholderColor = bayou::client::palette::InkFaint;
     // Field labels read as tracked small caps; a sentence-case label beside a
     // sentence-case value gives the eye nothing to separate them by.
     bool trackedCapsLabel = true;
@@ -76,11 +75,9 @@ export struct InputBox
         style.labelSize = 15;
         style.textSize = 18;
         style.labelOffset = {0.0f, -22.0f};
-        style.textOffset = {12.0f, 10.0f};
+        style.textInset = 12.0f;
         style.cursorSize = {1.5f, 22.0f};
-        style.cursorOffsetY = 9.0f;
         style.selectionHeight = 22.0f;
-        style.selectionOffsetY = 9.0f;
         style.horizontalPadding = 24.0f;
         return style;
     }
@@ -102,13 +99,14 @@ export struct InputBox
         label->setPosition(position + style.labelOffset);
 
         text->setFillColor(style.textColor);
-        text->setPosition(position + style.textOffset);
+        alignTextBaseline();
+        text->setPosition({textLeftEdge(), centerY()});
         refreshText();
     }
 
     void update(const sf::Vector2f& mousePos)
     {
-        if (sf::Mouse::isButtonPressed(sf::Mouse::Button::Left))
+        if (bayou::client::uiLeftButtonDown())
         {
             setActive(contains(mousePos));
         }
@@ -133,13 +131,17 @@ export struct InputBox
         }
         if (text)
         {
-            text->setPosition(position + style.textOffset);
+            text->setPosition({textLeftEdge(), centerY()});
         }
     }
 
     void setSize(sf::Vector2f size)
     {
         shape.setSize(size);
+        if (text)
+        {
+            text->setPosition({textLeftEdge(), centerY()});
+        }
         refreshText();
     }
 
@@ -207,6 +209,14 @@ export struct InputBox
             return;
         }
 
+        // Focus may have just scrolled to the old caret. Hit-test the prefix
+        // the player actually clicked before resuming normal caret scrolling.
+        if (drawnPrefix && text)
+        {
+            displayStart = 0;
+            text->setString(displayString(0, *drawnPrefix));
+            drawnPrefix.reset();
+        }
         setCaretFromMouse(mouse, extendSelection);
         draggingSelection = true;
     }
@@ -245,7 +255,7 @@ export struct InputBox
             const sf::Vector2f mouse = window.mapPixelToCoords(pressed->position);
             if (contains(mouse))
             {
-                beginMouseSelection(mouse, shiftPressed());
+                beginMouseSelection(mouse, bayou::client::uiShiftDown());
             }
             return;
         }
@@ -304,10 +314,11 @@ export struct InputBox
 
     void draw(sf::RenderWindow& window) const
     {
+        drawnPrefix.reset();
         const auto hitBounds = bounds();
+        const bool hovered = hitBounds.contains(bayou::client::uiPointerPosition(window));
         bayou::client::observeUiHoverRect(hitBounds.position.x, hitBounds.position.y,
-            hitBounds.size.x, hitBounds.size.y,
-            hitBounds.contains(window.mapPixelToCoords(sf::Mouse::getPosition(window))));
+            hitBounds.size.x, hitBounds.size.y, hovered);
         if (label)
         {
             sf::Text drawnLabel = *label;
@@ -322,7 +333,7 @@ export struct InputBox
                 drawnLabel.setCharacterSize(std::max(9u, style.labelSize - 5u));
                 drawnLabel.setLetterSpacing(1.75f);
                 drawnLabel.setFillColor(
-                    errored ? style.errorOutline
+                    errored ? bayou::client::palette::DangerBright
                             : (active ? sf::Color(218, 232, 236) : sf::Color(154, 169, 174)));
                 // Keep the baseline where the caller placed it despite the
                 // smaller size, so existing layouts do not shift.
@@ -335,8 +346,7 @@ export struct InputBox
         if (toggleMode && text)
         {
             bayou::client::drawToggleSwitch(window, text->getFont(),
-                {shape.getPosition(), shape.getSize()}, isOn(),
-                contains(window.mapPixelToCoords(sf::Mouse::getPosition(window))), active);
+                {shape.getPosition(), shape.getSize()}, isOn(), hovered, active);
             return;
         }
 
@@ -356,6 +366,17 @@ export struct InputBox
             else
             {
                 sf::Text drawnText = *text;
+                if (!active && !isPassword && visibleLength() < content.size())
+                {
+                    std::string prefix = displayString(0, visibleLength());
+                    drawnText.setString(prefix + "...");
+                    while (!prefix.empty() && drawnText.getLocalBounds().size.x > maxTextWidth())
+                    {
+                        prefix.pop_back();
+                        drawnText.setString(prefix + "...");
+                    }
+                    drawnPrefix = prefix.size();
+                }
                 bayou::client::drawCrispText(window, drawnText);
             }
         }
@@ -363,7 +384,7 @@ export struct InputBox
         if (active && showCursor)
         {
             sf::RectangleShape cursor(style.cursorSize);
-            cursor.setPosition({caretX(), shape.getPosition().y + style.cursorOffsetY});
+            cursor.setPosition({caretX(), centerY() - style.cursorSize.y * 0.5f});
             cursor.setFillColor(style.cursorColor);
             window.draw(cursor);
         }
@@ -374,7 +395,15 @@ export struct InputBox
 
     void setPasswordMode(bool password)
     {
+        if (isPassword == password)
+        {
+            return;
+        }
         isPassword = password;
+        if (text)
+        {
+            alignTextBaseline();
+        }
         refreshText();
     }
 
@@ -411,11 +440,26 @@ private:
     std::size_t caretIndex = 0;
     std::size_t selectionAnchor = 0;
     std::size_t displayStart = 0;
+    mutable std::optional<std::size_t> drawnPrefix;
     bool draggingSelection = false;
     float rightContentInset = 0.0f;
     bool errored = false;
     bool toggleMode = false;
     std::string placeholder;
+
+    float centerY() const
+    {
+        return shape.getPosition().y + shape.getSize().y * 0.5f;
+    }
+
+    void alignTextBaseline()
+    {
+        // Use a stable ascender and descender so typing never moves the line.
+        // Masked passwords have only the much shorter asterisk glyph.
+        const sf::Text sample(text->getFont(), isPassword ? "*" : "Ag", style.textSize);
+        const auto ink = sample.getLocalBounds();
+        text->setOrigin({0.0f, ink.position.y + ink.size.y * 0.5f});
+    }
 
     static sf::ConvexShape cutRect(sf::Vector2f position, sf::Vector2f size, float cut)
     {
@@ -451,7 +495,7 @@ private:
             errored);
 
         sf::RectangleShape topGlow({std::max(0.0f, size.x - 18.0f), 1.0f});
-        topGlow.setPosition({position.x + 9.0f, position.y + 6.0f});
+        topGlow.setPosition({position.x + 9.0f, position.y + 3.0f});
         topGlow.setFillColor(sf::Color(221, 239, 244, active ? 95 : 42));
         window.draw(topGlow);
 
@@ -469,12 +513,6 @@ private:
                 0.0f,
                 errored ? style.errorOutline : bayou::client::palette::BrassPale);
         }
-    }
-
-    static bool shiftPressed()
-    {
-        return sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift) ||
-            sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift);
     }
 
     void resetCursorBlink()
@@ -534,7 +572,10 @@ private:
             return;
         }
 
-        keepCaretVisible();
+        if (active || isPassword)
+            keepCaretVisible();
+        else
+            displayStart = 0;
         std::string display = displayString(displayStart, content.size());
         text->setString(display);
         while (!display.empty() && text->getLocalBounds().size.x > maxTextWidth())
@@ -547,6 +588,13 @@ private:
     void keepCaretVisible()
     {
         displayStart = std::min(displayStart, caretIndex);
+        // Pull earlier characters back in after a deletion or resize.
+        while (displayStart > 0)
+        {
+            text->setString(displayString(displayStart - 1, caretIndex));
+            if (text->getLocalBounds().size.x > maxTextWidth()) break;
+            --displayStart;
+        }
         while (displayStart < caretIndex)
         {
             text->setString(displayString(displayStart, caretIndex));
@@ -565,12 +613,8 @@ private:
 
     std::string displayString(std::size_t first, std::size_t last) const
     {
-        std::string display = content.substr(first, last - first);
-        if (isPassword)
-        {
-            display.assign(display.size(), '*');
-        }
-        return display;
+        return isPassword ? std::string(last - first, '*')
+                          : bayou::client::singleLineText(content.substr(first, last - first));
     }
 
     std::size_t visibleLength() const
@@ -582,7 +626,7 @@ private:
     {
         if (!text)
         {
-            return shape.getPosition().x + style.textOffset.x;
+            return textLeftEdge();
         }
 
         const std::size_t visibleIndex = std::clamp(index, displayStart, displayStart + visibleLength()) - displayStart;
@@ -596,12 +640,12 @@ private:
 
     float textLeftEdge() const
     {
-        return shape.getPosition().x + style.textOffset.x;
+        return shape.getPosition().x + style.textInset;
     }
 
     float textRightEdge() const
     {
-        const float fallbackRightPadding = std::max(0.0f, style.horizontalPadding - style.textOffset.x);
+        const float fallbackRightPadding = std::max(0.0f, style.horizontalPadding - style.textInset);
         return shape.getPosition().x + shape.getSize().x - fallbackRightPadding - rightContentInset;
     }
 
@@ -766,7 +810,7 @@ private:
         const float x1 = characterX(visibleFirst);
         const float x2 = characterX(visibleLast);
         sf::RectangleShape selection({std::max(1.0f, x2 - x1), style.selectionHeight});
-        selection.setPosition({x1, shape.getPosition().y + style.selectionOffsetY});
+        selection.setPosition({x1, centerY() - style.selectionHeight * 0.5f});
         selection.setFillColor(style.selectionColor);
         window.draw(selection);
     }
