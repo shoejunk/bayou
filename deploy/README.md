@@ -153,7 +153,7 @@ The payment unit is installed but is not enabled automatically. Configure
 webhook signing secret, database path, listener address, and public URL before
 enabling `bayou-payments`.
 
-## Publish the Windows client to itch.io
+## Deploy Gloomthorn from GitHub Actions
 
 Each push to `main` queues [the Gloomthorn workflow](../.github/workflows/itch.yml).
 The workflow run number appears as `BUILD 123` on the title and main menu
@@ -165,7 +165,25 @@ and stores the Butler login in `BUTLER_API_KEY`. Rotate it in the environment
 settings. The publish step waits for itch.io to finish processing the upload.
 Re-run a failed job in Actions to retry with the same number. A retry skips
 the upload if that version is already complete or a newer build is live.
-Oracle service deployment runs separately.
+
+The same workflow deploys the four Oracle services in parallel with the
+client build. An Oracle run skips a queued commit if `main` has already
+advanced. The host uses the cached helper above, checks the active binaries
+against the commit's artifacts and keeps the last ten Actions releases plus
+the active and previous releases. Only Actions-created releases and marked
+build artifacts are rotated. The latest server build and service logs are in
+`~/.cache/bayou-server-build/actions.log` on Oracle.
+
+The `oracle-production` GitHub environment is restricted to the `main` branch.
+Its `ORACLE_KNOWN_HOSTS` variable pins the verified SSH host key for
+`game.gloomthorn.com`. Its `ORACLE_DEPLOY_KEY` secret is a dedicated SSH key.
+The matching entry in the deployment user's `~/.ssh/authorized_keys` begins
+with `restrict,command="/usr/local/bin/gloomthorn-deploy"`. This command
+accepts only `deploy <full commit SHA>`. Install changes to the wrapper from
+a trusted checkout on the host with
+`sudo install -o root -g root -m 0755 deploy/oracle-actions.sh /usr/local/bin/gloomthorn-deploy`.
+The wrapper requires the existing initialized server cache and the Let's
+Encrypt paths shown above. The prior scheduled publisher is paused.
 
 ## Connect the Main Client Card Editor
 

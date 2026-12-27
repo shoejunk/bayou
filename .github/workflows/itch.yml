@@ -1,5 +1,5 @@
-name: Publish Gloomthorn to itch.io
-run-name: Gloomthorn Windows build ${{ github.run_number }}
+name: Deploy Gloomthorn to itch.io and Oracle
+run-name: Gloomthorn build ${{ github.run_number }}
 
 on:
   push:
@@ -14,6 +14,26 @@ concurrency:
   queue: max
 
 jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: oracle-production
+    steps:
+      - name: Deploy exact main commit and verify Oracle services
+        env:
+          DEPLOY_KEY: ${{ secrets.ORACLE_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ vars.ORACLE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add - <<< "$DEPLOY_KEY"
+          unset DEPLOY_KEY
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          ssh -T -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            opc@game.gloomthorn.com "deploy $GITHUB_SHA"
+
   publish:
     runs-on: windows-2022
     timeout-minutes: 60
