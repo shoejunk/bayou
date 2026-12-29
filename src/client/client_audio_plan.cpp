@@ -1,4 +1,5 @@
 #include "client_audio_plan.hpp"
+#include "client_attack_art.hpp"
 
 #include <algorithm>
 #include <array>
@@ -141,7 +142,7 @@ std::vector<Request> planTransition(const game_data::Snapshot& before,
                 (intent.actorId==p.id && intent.kind==Intent::Kind::Ability &&
                  game_data::normalizedAbility(p.ability)=="dematerialize");
             if (vanished) add({{"teleport"}},&p);
-            else if (reactions++ < 4) add(mapped?mapped->death:std::vector<Layer>{{"body_hit",.4f},{"death",.5f}},&p,true,.18f);
+            else if (reactions++ < 4) add(mapped?mapped->death:std::vector<Layer>{{"body_hit",.4f},{"death",.5f}},&p,true,UnitContactSeconds);
             continue;
         }
         if (moved(p,*next)) {
@@ -167,7 +168,7 @@ std::vector<Request> planTransition(const game_data::Snapshot& before,
                 mapped?mapped->identitySemitones:0.0f,.49f+l.delay,true,false,Bus::Accent,p.id});
         }
         if(next->health < p.health && reactions++ < 4)
-            add(mapped?mapped->damage:std::vector<Layer>{{"body_hit",.6f}},&p,true,.18f);
+            add(mapped?mapped->damage:std::vector<Layer>{{"body_hit",.6f}},&p,true,UnitContactSeconds);
         if(next->health > p.health) anyHealed=true;
         if(next->owner != p.owner) add({{"charm_pipes",.45f}},&p,true,.12f);
         if(next->power > p.power) add({{"power",.3f}},nullptr,true,.12f,Bus::Accent);
@@ -261,7 +262,7 @@ std::vector<Request> planTransition(const game_data::Snapshot& before,
         cast=true;
     }
     if(anyHealed && std::none_of(result.begin(),result.end(),[](const auto& r){return r.id=="heal";}))
-        add({{"heal",.38f}},nullptr,true,.18f,Bus::Accent);
+        add({{"heal",.38f}},nullptr,true,UnitContactSeconds,Bus::Accent);
     if(intent.kind==Intent::Kind::PlayCard && intent.handIndex>=0 &&
         intent.handIndex<static_cast<int>(before.hand.size())) {
         const auto& card=before.hand[static_cast<std::size_t>(intent.handIndex)];

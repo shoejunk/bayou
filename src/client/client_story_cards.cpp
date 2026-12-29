@@ -1,4 +1,5 @@
 #include "client_story_cards.hpp"
+#include "client_animation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -147,12 +148,6 @@ GameCard baseCard(
     {
         card.tokenPath = "characters/VictorGreyshard.png";
     }
-    card.walkAnimFrames = 24;
-    card.idleAnimFrames = 24;
-    card.attackAnimFrames = 12;
-    card.damagedAnimFrames = 12;
-    card.killedAnimFrames = 12;
-    card.fidgetAnimFrames = hasFidget ? 12 : 1;
     card.pieceBaseBluePath = "characters/bases/piece-base-blue.png";
     card.pieceBaseRedPath = "characters/bases/piece-base-red.png";
     card.width = 1;
@@ -408,18 +403,10 @@ GameCard blackthornCard(std::string_view title)
         GameCard card = baseCard(title, "Unit", 5, 0, 1, {"Wild"});
         card.imagePath = "cards/heartwood.png";
         card.tokenPath = "characters/heartwoodTree.png";
-        card.walkAnimPath = "characters/heartwoodTree.png";
-        card.walkAnimFrames = 1;
-        card.idleAnimPath.clear();
-        card.idleAnimFrames = 1;
-        card.attackAnimPath.clear();
-        card.damagedAnimPath.clear();
-        card.killedAnimPath.clear();
-        card.fidgetAnimPath.clear();
-        card.attackAnimFrames = 1;
-        card.damagedAnimFrames = 1;
-        card.killedAnimFrames = 1;
-        card.fidgetAnimFrames = 1;
+        card.walkAnimPath = "animations/heartwoodTree-walk.png";
+        card.attackAnimPath = "animations/heartwoodTree-attack.png";
+        card.damagedAnimPath = "animations/heartwoodTree-damaged.png";
+        card.killedAnimPath = "animations/heartwoodTree-killed.png";
         card.pieceBaseBluePath = "characters/bases/piece-base-blue.png";
         card.pieceBaseRedPath = "characters/bases/piece-base-red.png";
         card.keywords = {"plant"};
@@ -456,7 +443,6 @@ GameCard blackthornCard(std::string_view title)
         GameCard card = baseCard(title, "Unit", 70, 0, 2, {"Corrupt"});
         card.ability = "dematerialize";
         card.idleAnimPath = "characters/goblinAmbusher.png";
-        card.idleAnimFrames = 1;
         card.actions = {action("Stab", MovePattern::Omni, 1, 1, true, true, 1)};
         ActionProfile hidden = action(
             "Sneak Around", MovePattern::Omni, 2, 7, true, false);
@@ -498,26 +484,11 @@ GameCard blackthornCard(std::string_view title)
 
 GameCard seelieStoryCard(std::string_view title)
 {
-    const auto noIdle = [](GameCard& card) {
-        card.idleAnimPath.clear();
-        card.idleAnimFrames = card.walkAnimFrames;
-    };
-    const auto noCombatAnimation = [&](GameCard& card) {
-        noIdle(card);
-        card.attackAnimPath.clear();
-        card.damagedAnimPath.clear();
-        card.killedAnimPath.clear();
-        card.attackAnimFrames = 1;
-        card.damagedAnimFrames = 1;
-        card.killedAnimFrames = 1;
-    };
-
     if (title == "Archivist Mosswake")
     {
         GameCard card = baseCard(title, "Unit", 35, 0, 1, {"Ancient", "Wild"});
         card.passives = {"foresight"};
         card.actions = {action("Rootwalk", MovePattern::Ortho, 1, 2, true, true, 1)};
-        noIdle(card);
         return card;
     }
     if (title == "Caltheriel")
@@ -542,7 +513,6 @@ GameCard seelieStoryCard(std::string_view title)
         auto horn=action("Purifying Horn",MovePattern::Omni,1,2,false,true,0,ActionKind::Ranged);
         horn.targetFilter={card_data::PurifyActionFlag};
         card.actions.push_back(horn);
-        noIdle(card);
         return card;
     }
     if (title == "Duchess Dewbell")
@@ -552,7 +522,6 @@ GameCard seelieStoryCard(std::string_view title)
             "Dewbell's Decree", MovePattern::Omni, 1, 2, true, true, 1);
         decree.statusTurns = 2;
         card.actions = {decree};
-        noIdle(card);
         return card;
     }
     if (title == "Fey Messenger")
@@ -566,7 +535,6 @@ GameCard seelieStoryCard(std::string_view title)
             "Star Dart", MovePattern::Omni, 1, 1, false, true, 1, ActionKind::Ranged);
         dart.lineOfSight = true;
         card.actions = {flight, dart};
-        noIdle(card);
         return card;
     }
     if (title == "Heartwood Sister")
@@ -575,7 +543,6 @@ GameCard seelieStoryCard(std::string_view title)
         card.healingAura = 1;
         card.actions = {action(
             "Grovewalk", MovePattern::Diag, 1, 7, true, false)};
-        noIdle(card);
         auto regrowth = action("Regrowth", MovePattern::Omni, 1, 2, false, true, 0, ActionKind::Ranged);
         regrowth.heal = 2;
         card.actions.push_back(regrowth);
@@ -611,7 +578,6 @@ GameCard seelieStoryCard(std::string_view title)
         card.attackAnimPath = "animations/nettleStarbright_unmounted-attack.png";
         card.damagedAnimPath = "animations/nettleStarbright_unmounted-damaged.png";
         card.killedAnimPath = "animations/nettleStarbright_unmounted-killed.png";
-        card.idleAnimFrames = 1;
         card.actions = {action("Punch", MovePattern::Omni, 1, 1, true, true, 1)};
         return card;
     }
@@ -626,7 +592,6 @@ GameCard seelieStoryCard(std::string_view title)
             ActionKind::Ranged);
         pipes.control = 2;
         card.actions = {quickstep, pipes};
-        noIdle(card);
         return card;
     }
     if (title == "Prince Vesper")
@@ -646,7 +611,6 @@ GameCard seelieStoryCard(std::string_view title)
         GameCard card = baseCard(title, "Unit", 50, 0, 2, {"Arcane"});
         card.ability = "dematerialize";
         card.idleAnimPath = "characters/quinberryLark.png";
-        card.idleAnimFrames = 1;
         card.actions = {action("Swoop", MovePattern::Diag, 1, 7, true, true, 1)};
         ActionProfile sneak = action(
             "Sneak Around", MovePattern::Ortho, 1, 7, true, false);
@@ -678,7 +642,6 @@ GameCard seelieStoryCard(std::string_view title)
         card.passives = {"bodyguard"};
         card.actions = {action(
             "Starbloom Charge", MovePattern::Ortho, 1, 3, true, true, 1)};
-        noIdle(card);
         return card;
     }
     if (title == "Sylvara")
@@ -690,7 +653,6 @@ GameCard seelieStoryCard(std::string_view title)
             "Sovereign Thorns", MovePattern::Diag, 1, 4, true, true, 1);
         thorns.statusTurns = 2;
         card.actions = {thorns};
-        noIdle(card);
         return card;
     }
     if (title == "Thorn Griffin")
@@ -701,14 +663,12 @@ GameCard seelieStoryCard(std::string_view title)
         flight.passThrough = true;
         card.passives = {"Dive Attack"};
         card.actions = {flight};
-        noIdle(card);
         return card;
     }
     if (title == "Gloom Fairy")
     {
         GameCard card = baseCard(title, "Unit", 30, 0, 1, {"Fey", "Undead"});
         card.walkAnimPath = "animations/GT_animation_gloomFairy_idle.png";
-        card.walkAnimFrames = 12;
         card.idleAnimPath = "animations/gloomFairy-idle.png";
         ActionProfile flight = action("Fly", MovePattern::Omni, 1, 7, true, false);
         flight.passThrough = true;
@@ -725,7 +685,6 @@ GameCard seelieStoryCard(std::string_view title)
         card.actions = {
             action("Scythe Advance", MovePattern::Ortho, 1, 3, true, true, 1),
             action("Harvest", MovePattern::Omni, 1, 1, true, true, 1)};
-        noIdle(card);
         return card;
     }
     if (title == "Bristlejack")
@@ -733,7 +692,6 @@ GameCard seelieStoryCard(std::string_view title)
         GameCard card = baseCard(title, "Unit", 30, 0, 1, {"Corrupt"});
         card.actions = {action(
             "Bristle Charge", MovePattern::Omni, 1, 1, true, true, 2)};
-        noIdle(card);
         return card;
     }
     if (title == "Widowroot")
@@ -747,7 +705,6 @@ GameCard seelieStoryCard(std::string_view title)
         card.actions = {
             action("Rooted Strike", MovePattern::Ortho, 1, 3, true, true, 1),
             bind};
-        noIdle(card);
         return card;
     }
     if (title == "Warden")
@@ -758,15 +715,12 @@ GameCard seelieStoryCard(std::string_view title)
         card.actions = {
             action("RookMoveD1R3", MovePattern::Ortho, 1, 3, true, true, 1),
             action("KingAttack1", MovePattern::Omni, 1, 1, true, true, 1)};
-        noIdle(card);
         return card;
     }
     if (title == "Eyeblight")
     {
         GameCard card = baseCard(title, "Unit", 50, 0, 4, {"Corrupt", "Wild"});
         card.keywords = {"plant"};
-        card.walkAnimPath = "characters/eyeblight.png";
-        card.walkAnimFrames = 1;
         ActionProfile gaze = action(
             "Blighting Gaze", MovePattern::Omni, 1, 1, false, true, 0,
             ActionKind::Ranged);
@@ -774,28 +728,20 @@ GameCard seelieStoryCard(std::string_view title)
         gaze.cooldownTurns = 1;
         card.actions = {
             action("Creeping Roots", MovePattern::Diag, 1, 1, true, false), gaze};
-        noCombatAnimation(card);
-        card.attackAnimPath = "animations/eyeblight-attack.png";
-        card.attackAnimFrames = 24;
         return card;
     }
     if (title == "Marrowind")
     {
         GameCard card = baseCard(title, "Unit", 35, 0, 2, {"Ancient", "Honorable"});
-        card.walkAnimPath = "characters/marrowind.png";
-        card.walkAnimFrames = 1;
         card.actions = {
             action("Rooted Advance", MovePattern::Ortho, 1, 3, true, true, 1),
             action("Old Growth", MovePattern::Diag, 1, 1, true, true, 1)};
         card.actions.back().push = 2;
-        noCombatAnimation(card);
         return card;
     }
     if (title == "Sun Sprite")
     {
         GameCard card = baseCard(title, "Unit", 25, 0, 1, {"Arcane", "Fey"});
-        card.walkAnimPath = "characters/sunSprite.png";
-        card.walkAnimFrames = 1;
         ActionProfile sunrise = action(
             "Sunrise", MovePattern::Omni, 1, 7, true, false);
         sunrise.passThrough = true;
@@ -803,7 +749,6 @@ GameCard seelieStoryCard(std::string_view title)
             "Warmth", MovePattern::Omni, 1, 1, false, true, 0, ActionKind::Ranged);
         warmth.heal = 2;
         card.actions = {sunrise, warmth};
-        noCombatAnimation(card);
         card.actions.push_back(action("Solar Spark", MovePattern::Omni, 1, 2, false, true, 1, ActionKind::Ranged));
         return card;
     }
@@ -835,12 +780,6 @@ GameCard supportingCard(std::string_view title)
         card.killedAnimPath = "animations/maggiesRecruit-killed.png";
         card.idleAnimPath.clear();
         card.fidgetAnimPath.clear();
-        card.walkAnimFrames = 24;
-        card.idleAnimFrames = 24;
-        card.attackAnimFrames = 12;
-        card.damagedAnimFrames = 12;
-        card.killedAnimFrames = 12;
-        card.fidgetAnimFrames = 1;
         card.pieceBaseBluePath = "characters/bases/piece-base-blue.png";
         card.pieceBaseRedPath = "characters/bases/piece-base-red.png";
         card.actions = {action(
@@ -876,7 +815,6 @@ GameCard supportingCard(std::string_view title)
         card.damagedAnimPath = "animations/rowan-damaged.png";
         card.killedAnimPath = "animations/rowan-killed.png";
         card.fidgetAnimPath.clear();
-        card.fidgetAnimFrames = 1;
         card.pieceBaseBluePath = "characters/bases/piece-base-blue.png";
         card.pieceBaseRedPath = "characters/bases/piece-base-red.png";
         return card;
@@ -989,6 +927,7 @@ std::optional<GameCard> packagedStoryCard(std::string_view title)
     if (card.title.empty()) card = seelieStoryCard(title);
     if (card.title.empty()) card = supportingCard(title);
     if (card.title.empty()) return std::nullopt;
+    bindUnitAnimations(card);
     setSummary(card);
     return card;
 }

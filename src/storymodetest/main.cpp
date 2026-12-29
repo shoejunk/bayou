@@ -1,4 +1,6 @@
 #include "story_review.hpp"
+#include "../client/client_animation.hpp"
+#include "../client/client_attack_art.hpp"
 #include "../client/client_story.hpp"
 #include "../client/client_story_cards.hpp"
 #include "../client/client_story_keyboard.hpp"
@@ -756,6 +758,118 @@ void validateAsset(std::string_view relativePath, std::string_view owner)
             std::string(relativePath));
 }
 
+void validateUnitAnimations()
+{
+    using namespace bayou::client;
+    int frames = 0;
+    int attacks = 0;
+    for (const auto& entry : UnitAnimations)
+    {
+        const std::string path(entry.path);
+        const auto dimensions = pngDimensions(path);
+        check(dimensions.has_value(), path + ": valid animation PNG header");
+        if (!dimensions) continue;
+        const auto [width, height] = *dimensions;
+        const auto strip = animationStrip(width, height, 1);
+        check(width <= 8192 && height > 0 && strip.square &&
+              entry.frames == strip.frames && entry.frames == packagedFrameCount(path),
+              path + ": frame count matches the shipped sheet");
+        for (int frame = 0; frame < strip.frames; ++frame)
+            check(strip.frameAt((frame + .5f) / strip.frames) == frame,
+                  path + ": every pose is reachable with a stale declared count");
+        check(strip.frameAt(1.f) == strip.frames - 1, path + ": end of clip stays in bounds");
+        if (path.find("-attack") != std::string::npos)
+        {
+            check(attackArt(path) != nullptr, path + ": has a contact pose and attack palette");
+            ++attacks;
+        }
+        frames += entry.frames;
+    }
+    for (const auto& art : UnitAttacks)
+        check(packagedFrameCount("animations/" + std::string(art.sheet) + ".png") > 0,
+              std::string(art.sheet) + ": contact art refers to an existing attack");
+    const auto custom = animationStrip(360, 100, 3);
+    check(!custom.square && custom.width == 120 && custom.frameAt(.8f) == 2,
+          "rectangular custom art keeps its declared count");
+
+    game_data::Piece piece;
+    piece.tokenPath = "characters/sunSprite.png";
+    piece.walkAnimPath = piece.tokenPath;
+    piece.walkAnimFrames = 1;
+    piece.attackAnimPath = "custom/spell.png";
+    piece.attackAnimFrames = 5;
+    bindUnitAnimations(piece);
+    check(piece.walkAnimFrames > 1 && piece.idleAnimFrames > 1 && piece.killedAnimFrames > 1 &&
+          piece.attackAnimPath == "custom/spell.png" && piece.attackAnimFrames == 5,
+          "supply missing slots while retaining explicit custom art");
+
+    game_data::Snapshot before;
+    before.yourPlayer = 1;
+    before.pieces.resize(2);
+    const auto setup = [&](std::string_view title, int index, int owner) {
+        auto& unit = before.pieces[index];
+        game_data::populatePieceFromCard(unit, packagedStoryCard(title).value(), false);
+        unit.id = index + 1;
+        unit.owner = owner;
+        unit.row = 3;
+        unit.column = 3 + index;
+        unit.hasActed = false;
+    };
+    setup("Marshland Veteran", 0, 1);
+    setup("Mog", 1, 2);
+    auto after = before;
+    after.status = "Marshland Veteran hit Mog for 1 each";
+    after.pieces[0].hasActed = true;
+    after.pieces.pop_back();
+    const auto kill = animationForAttack(before, after);
+    check(kill.actorId == 1 && kill.target == &before.pieces[1] && !kill.friendly,
+          "a lethal strike aims at the defender's previous position");
+    check(!animationForAttack(after, after).target, "a clock refresh cannot replay a strike");
+    after.status = "Warden commanded Marshland Veteran hit Mog for 1 each";
+    check(animationForAttack(before, after).actorId == 1, "a commanded strike animates the acting unit");
+    setup("Vanya Bluewater", 0, 1);
+    before.pieces[1].row = 4;
+    after = before;
+    after.status = "Vanya Bluewater hit Mog for 1 each. 1 repeat(s) remaining for this action.";
+    after.pieces[0].repeatActionIndex = 1;
+    --after.pieces[1].health;
+    check(animationForAttack(before, after).actorId == 1, "first strike in a repeat action");
+    check(!animationForAttack(after, after).target, "repeat availability alone cannot restart a strike");
+    setup("Sun Sprite", 0, 1);
+    setup("Mog", 1, 1);
+    --before.pieces[1].health;
+    after = before;
+    after.status = "Sun Sprite healed Mog for 2 each";
+    after.pieces[0].hasActed = true;
+    ++after.pieces[1].health;
+    const auto heal = animationForAttack(before, after);
+    check(heal.target == &before.pieces[1] && heal.friendly, "an allied heal uses a restorative impact");
+    setup("Goblin Sharpshooter", 0, 1);
+    const auto& standing = before.pieces[0];
+    auto aiming = standing;
+    aiming.actionState = 1;
+    const auto raise = weaponTransition(standing, aiming);
+    const auto lower = weaponTransition(aiming, standing);
+    check(raise && lower && raise == std::string_view(RaiseGunSheet) && lower == std::string_view(LowerGunSheet) &&
+          !weaponTransition(aiming, aiming) && packagedFrameCount(RaiseGunSheet) > 1 &&
+          packagedFrameCount(LowerGunSheet) > 1, "gun poses change only when the stance changes");
+    setup("Blackthorn Alchemist", 0, 1);
+    auto& target = before.pieces[1];
+    check(attackSheetFor(before.pieces[0], target).ends_with("attack02.png"), "healing elixir");
+    target.owner = 2;
+    check(attackSheetFor(before.pieces[0], target).ends_with("attack01.png"), "paralysis potion");
+    target.column = 5;
+    check(attackSheetFor(before.pieces[0], target).ends_with("-attack.png"), "acid flask");
+    target.column = 1;
+    target.width = 2;
+    check(attackSheetFor(before.pieces[0], target) == AlchemistHex, "adjacent edge of a wide target");
+    target.column = 5;
+    target.width = 1;
+    setup("Blackthorn Foreman", 0, 1);
+    check(attackSheetFor(before.pieces[0], target).ends_with("attack02.png"), "long overhead chop");
+    fmt::println("Unit art: {} sheets, {} frames, {} attacks.", std::size(UnitAnimations), frames, attacks);
+}
+
 void validateStoryAssets()
 {
     std::set<std::string> cardTitles;
@@ -927,6 +1041,16 @@ void validateStoryAssets()
 
         validateAsset(card->imagePath, title);
         validateAsset(card->tokenPath, title);
+        const auto checkFrames = [&](const std::string& path, int count) {
+            if (path.starts_with("animations/"))
+                check(bayou::client::packagedFrameCount(path) == count, title + ": correct count for " + path);
+        };
+        checkFrames(card->walkAnimPath, card->walkAnimFrames);
+        checkFrames(card->idleAnimPath, card->idleAnimFrames);
+        checkFrames(card->attackAnimPath, card->attackAnimFrames);
+        checkFrames(card->damagedAnimPath, card->damagedAnimFrames);
+        checkFrames(card->killedAnimPath, card->killedAnimFrames);
+        checkFrames(card->fidgetAnimPath, card->fidgetAnimFrames);
         for (const std::string* optionalPath : {
                  &card->walkAnimPath, &card->idleAnimPath, &card->attackAnimPath,
                  &card->damagedAnimPath, &card->killedAnimPath, &card->fidgetAnimPath,
@@ -4065,6 +4189,7 @@ int main(int argc, char** argv)
 
     validateAuthoritativeCardBoundary();
     validateGuidedActionProfileSelection();
+    validateUnitAnimations();
     validateStoryAssets();
     validateDefeatAllEnemyIdentity();
     validateSeelieDifficultyCurve();

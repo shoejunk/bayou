@@ -1,4 +1,5 @@
 #include "../client/client_story.hpp"
+#include "../client/client_animation.hpp"
 #include "../client/client_story_cards.hpp"
 #include "../gameserver/ai_player.hpp"
 #include "../gameserver/game_engine.hpp"
@@ -2062,6 +2063,43 @@ int main(int argc, char** argv)
 
     int failures = 0;
     int unprovenWitnesses = 0;
+    std::size_t animatedUnits = 0;
+    std::size_t boundStrips = 0;
+    for (const auto& row : catalog->cards)
+    {
+        if (row.type != "Hero" && row.type != "Unit") continue;
+        const auto card = bayou::client::clientGameCard(row);
+        ++animatedUnits;
+        const auto validate = [&](const char* action, const std::string& path, int count, bool required) {
+            if (!path.starts_with("animations/"))
+            {
+                if (required && (path.empty() || path == card.tokenPath || count <= 1))
+                {
+                    fmt::println(stderr, "[FAIL] {}: missing {} animation", card.title, action);
+                    ++failures;
+                }
+                return;
+            }
+            ++boundStrips;
+            if (count <= 1 || count != bayou::client::packagedFrameCount(path))
+            {
+                fmt::println(stderr, "[FAIL] {}: missing animation or incorrect frame count for {}",
+                    card.title, path);
+                ++failures;
+            }
+        };
+        const auto canMove = std::any_of(card.actions.begin(), card.actions.end(),
+            [](const auto& action) { return action.canMove; });
+        const auto canAttack = std::any_of(card.actions.begin(), card.actions.end(),
+            [](const auto& action) { return action.canAttack; });
+        validate("walk", card.walkAnimPath, card.walkAnimFrames, canMove);
+        validate("idle", card.idleAnimPath, card.idleAnimFrames, false);
+        validate("attack", card.attackAnimPath, card.attackAnimFrames, canAttack);
+        validate("damage", card.damagedAnimPath, card.damagedAnimFrames, true);
+        validate("death", card.killedAnimPath, card.killedAnimFrames, true);
+        validate("fidget", card.fidgetAnimPath, card.fidgetAnimFrames, false);
+    }
+    fmt::println("Checked {} animation bindings on {} live units and heroes.", boundStrips, animatedUnits);
     std::size_t constructHealingActions = 0;
     if (!validateAuthoritativeConstructHealing(
             catalog->cards, constructHealingActions, error))

@@ -4851,7 +4851,7 @@ private:
         y = addInstructionBullet("Title: the unique card name. Renaming an existing card updates that card; duplicate titles are not valid.", y);
         y = addInstructionBullet("Type: enter exactly Hero, Unit, Spell, or Enchantment. Type matching is case-sensitive.", y);
         y = addInstructionBullet("Image Path: a path under the assets folder, such as cards/clockworkGuardian.png. Do not include an absolute path or use .. to leave the assets folder.", y);
-        y = addInstructionBullet("Board art: Token selects the shared resting image and WalkAnim selects its horizontal walking sprite sheet; WalkAnimFrames gives the frame count. Optional State1Token replaces the resting image while the piece is in state 1. IdleAnimFrames, AttackAnimFrames, DamagedAnimFrames, and KilledAnimFrames configure their matching sheets. PieceBaseBlue and PieceBaseRed select the team-colored bases drawn beneath that art. IdleAnim loops while placed pieces are not moving; AttackAnim, DamagedAnim, and KilledAnim play as one-shot combat sheets. Optional FidgetAnim with FidgetAnimFrames plays occasionally while the piece is stationary.", y);
+        y = addInstructionBullet("Board art uses Token at rest and State1Token in state 1. WalkAnim and IdleAnim loop. AttackAnim, DamagedAnim and KilledAnim play once. FidgetAnim is optional. Use horizontal PNG strips with one square cell per pose. The client reads the frame count from the image. Keep the matching fields such as WalkAnimFrames and AttackAnimFrames accurate for older clients and rectangular cells. PieceBaseBlue and PieceBaseRed select the team bases.", y);
         y += 12.0f;
 
         y = addInstructionSection("2. Card types", y);

@@ -3,11 +3,13 @@
 #include <SFML/Network.hpp>
 #include "tls_socket.hpp"
 
+#include "client_animation.hpp"
 #include "client_audio.hpp"
 #include "client_board_layout.hpp"
 #include "client_build_identity.hpp"
 #include "client_card_text.hpp"
 #include "client_clock_warning.hpp"
+#include "client_combat_effects.hpp"
 #include "client_config.hpp"
 #include "client_display.hpp"
 #include "client_sandbox.hpp"
@@ -794,6 +796,7 @@ int main(int argc, char** argv)
     }
 
     TextureStore textures;
+    AnimationStore animationSheets;
     sf::Texture* backdropTexture = textures.load("ui/gloomthorn-backdrop.png");
     // The supplied reference is kept as provenance; this clean plate removes
     // its baked-in logo/buttons so runtime chrome can stay crisp and reusable.
@@ -1362,6 +1365,10 @@ int main(int argc, char** argv)
     {
         int targetRow = 0;
         int targetColumn = 0;
+        int targetWidth = 1;
+        int targetHeight = 1;
+        bool friendly = false;
+        std::string sheet;
         float startTime = 0.0f;
         float duration = AttackAnimationDurationSeconds;
     };
@@ -1370,8 +1377,10 @@ int main(int argc, char** argv)
     {
         float startTime = 0.0f;
         float duration = PieceReactionAnimationDurationSeconds;
+        std::string path;
+        int frames = 1;
     };
-    std::unordered_map<int, PieceReactionAnimation> pieceDamagedAnimations;
+    std::unordered_map<int, PieceReactionAnimation> pieceReactionAnimations;
     struct PieceFidgetAnimation
     {
         float nextStartTime = 0.0f;
@@ -3263,7 +3272,7 @@ int main(int argc, char** argv)
         gameRewardText.clear();
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         floatingNumberEffects.clear();
         pieceFidgetAnimations.clear();
         pieceKilledAnimations.clear();
@@ -4711,29 +4720,32 @@ int main(int argc, char** argv)
         window.draw(quad);
     };
 
-    auto startPieceAttackAnimation = [&](int pieceId, int targetRow, int targetColumn) {
+    auto startPieceAttackAnimation = [&](int pieceId, const game_data::Piece& target, bool friendly) {
+        const auto* actor = pieceByIdInSnapshot(gameSnapshot, pieceId);
+        if (!actor) return;
         pieceAttackAnimations[pieceId] = {
-            targetRow,
-            targetColumn,
+            target.row, target.column, target.width, target.height, friendly,
+            attackSheetFor(*actor, target),
             animationTime,
             AttackAnimationDurationSeconds};
     };
 
-    auto startPieceDamagedAnimation = [&](const game_data::Piece& piece) {
+    auto startPieceDamagedAnimation = [&](const game_data::Piece& piece, float delay) {
         if (!piece.damagedAnimPath.empty())
         {
-            pieceDamagedAnimations[piece.id] = {animationTime, PieceReactionAnimationDurationSeconds};
+            pieceReactionAnimations[piece.id] = {animationTime + delay, PieceReactionAnimationDurationSeconds,
+                                                piece.damagedAnimPath, piece.damagedAnimFrames};
         }
     };
 
-    auto startPieceKilledAnimation = [&](const game_data::Piece& piece) {
+    auto startPieceKilledAnimation = [&](const game_data::Piece& piece, float delay) {
         if (!piece.killedAnimPath.empty())
         {
-            pieceKilledAnimations.push_back({piece, animationTime, PieceReactionAnimationDurationSeconds});
+            pieceKilledAnimations.push_back({piece, animationTime + delay, PieceReactionAnimationDurationSeconds});
         }
     };
 
-    auto addFloatingNumber = [&](int value, int row, int column, int player = 0) {
+    auto addFloatingNumber = [&](int value, int row, int column, int player = 0, float delay = 0.f) {
         if (value == 0)
         {
             return;
@@ -4746,11 +4758,11 @@ int main(int argc, char** argv)
                 (effect.value > 0) == (value > 0) && animationTime - effect.startTime < effect.duration)
             {
                 effect.value += value;
-                effect.startTime = animationTime;
+                effect.startTime = animationTime + delay;
                 return;
             }
         }
-        floatingNumberEffects.push_back({row, column, player, value, animationTime});
+        floatingNumberEffects.push_back({row, column, player, value, animationTime + delay});
     };
 
     auto randomFidgetDelay = [&]() {
@@ -4772,7 +4784,30 @@ int main(int argc, char** argv)
             false};
     };
 
-    auto updatePieceMoveAnimations = [&](const game_data::Snapshot& nextSnapshot) {
+    auto updatePieceMoveAnimations = [&](game_data::Snapshot& nextSnapshot) {
+        bindSnapshotAnimations(nextSnapshot);
+        if (!haveSnapshot) animationSheets.resetQueue();
+        for (const auto& unit : nextSnapshot.pieces)
+        {
+            animationSheets.preload(unit.idleAnimPath);
+            animationSheets.preload(unit.attackAnimPath);
+            if (unit.attackAnimPath == AlchemistFlask)
+            {
+                animationSheets.preload(AlchemistHex);
+                animationSheets.preload(AlchemistHeal);
+            }
+            if (unit.attackAnimPath == ForemanChop)
+                animationSheets.preload(ForemanLongChop);
+            animationSheets.preload(unit.walkAnimPath);
+            animationSheets.preload(unit.damagedAnimPath);
+            animationSheets.preload(unit.killedAnimPath);
+            if (EnableFidgetAnimations) animationSheets.preload(unit.fidgetAnimPath);
+            if (unit.state1TokenPath == SharpshooterAimed)
+            {
+                animationSheets.preload(RaiseGunSheet);
+                animationSheets.preload(LowerGunSheet);
+            }
+        }
         std::vector<int> staleAnimations;
         for (auto& [pieceId, animation] : pieceMoveAnimations)
         {
@@ -4800,7 +4835,7 @@ int main(int argc, char** argv)
         }
 
         staleAnimations.clear();
-        for (auto& [pieceId, animation] : pieceDamagedAnimations)
+        for (auto& [pieceId, animation] : pieceReactionAnimations)
         {
             if (!pieceByIdInSnapshot(nextSnapshot, pieceId))
             {
@@ -4809,7 +4844,7 @@ int main(int argc, char** argv)
         }
         for (int pieceId : staleAnimations)
         {
-            pieceDamagedAnimations.erase(pieceId);
+            pieceReactionAnimations.erase(pieceId);
         }
 
         staleAnimations.clear();
@@ -4845,6 +4880,15 @@ int main(int argc, char** argv)
             if (!sandboxMode) addFloatingNumber(resourceDelta, 0, 0, playerNumber);
         }
 
+        const auto attack = animationForAttack(gameSnapshot, nextSnapshot);
+        if (attack.target)
+            startPieceAttackAnimation(attack.actorId, *attack.target, attack.friendly);
+        // Sandbox actions can supply an explicit target before committing.
+        const bool attacking = attack.target || std::any_of(
+            pieceAttackAnimations.begin(), pieceAttackAnimations.end(),
+            [&](const auto& entry) { return entry.second.startTime == animationTime; });
+        const float contactDelay = attacking ? UnitContactSeconds : 0.f;
+
         // A ghost is stale once its piece is visible again (it materialized).
         dematerializeGhosts.erase(
             std::remove_if(
@@ -4870,11 +4914,10 @@ int main(int argc, char** argv)
             }
             else
             {
-                startPieceKilledAnimation(currentPiece);
+                startPieceKilledAnimation(currentPiece, contactDelay);
             }
         }
 
-        const bool snapshotDescribesAttack = nextSnapshot.status.find(" hit ") != std::string::npos;
         for (const game_data::Piece& nextPiece : nextSnapshot.pieces)
         {
             const game_data::Piece* currentPiece = pieceByIdInSnapshot(gameSnapshot, nextPiece.id);
@@ -4887,13 +4930,18 @@ int main(int argc, char** argv)
             const bool pieceMoved = currentPiece->row != nextPiece.row || currentPiece->column != nextPiece.column;
             if (pieceMoved)
             {
+                // Finish the swing before walking onto a captured tile. A
+                // pushed defender starts travelling when the blow connects.
+                const auto swing = pieceAttackAnimations.find(nextPiece.id);
+                const float delay = swing != pieceAttackAnimations.end() && swing->second.startTime == animationTime
+                    ? swing->second.duration : contactDelay;
                 pieceMoveAnimations[nextPiece.id] = {
                     currentPiece->row,
                     currentPiece->column,
                     nextPiece.row,
                     nextPiece.column,
-                    animationTime,
-                    PieceMoveAnimationDurationSeconds};
+                    animationTime + delay,
+                    PieceMoveAnimationDurationSeconds - delay};
                 schedulePieceFidget(nextPiece, PieceMoveAnimationDurationSeconds);
             }
             else if (nextPiece.fidgetAnimPath.empty())
@@ -4910,10 +4958,21 @@ int main(int argc, char** argv)
                     schedulePieceFidget(nextPiece);
                 }
             }
+            if (const char* sheet = weaponTransition(*currentPiece, nextPiece))
+            {
+                pieceReactionAnimations[nextPiece.id] = {
+                    animationTime, AttackAnimationDurationSeconds, sheet, packagedFrameCount(sheet)};
+            }
             if (nextPiece.health < currentPiece->health)
             {
-                addFloatingNumber(nextPiece.health - currentPiece->health, nextPiece.row, nextPiece.column);
-                startPieceDamagedAnimation(nextPiece);
+                addFloatingNumber(nextPiece.health - currentPiece->health,
+                    currentPiece->row, currentPiece->column, 0, contactDelay);
+                startPieceDamagedAnimation(nextPiece, contactDelay);
+            }
+            else if (attacking && nextPiece.health > currentPiece->health)
+            {
+                addFloatingNumber(nextPiece.health - currentPiece->health,
+                    currentPiece->row, currentPiece->column, 0, contactDelay);
             }
         }
 
@@ -4926,71 +4985,7 @@ int main(int argc, char** argv)
             // The final snapshot omits destroyed pieces. Showing their
             // remaining health still communicates the lethal damage at the
             // exact square where the piece was hit.
-            addFloatingNumber(-currentPiece.health, currentPiece.row, currentPiece.column);
-        }
-
-        if (snapshotDescribesAttack)
-        {
-            for (const game_data::Piece& currentPiece : gameSnapshot.pieces)
-            {
-                const game_data::Piece* nextActor = pieceByIdInSnapshot(nextSnapshot, currentPiece.id);
-                if (!nextActor)
-                {
-                    continue;
-                }
-
-                const std::string attackStatusPrefix = currentPiece.name + " hit ";
-                if (nextSnapshot.status.rfind(attackStatusPrefix, 0) != 0)
-                {
-                    continue;
-                }
-
-                const bool actorWasUsed = nextActor->hasActed ||
-                    nextSnapshot.relentlessPieceId == currentPiece.id ||
-                    currentPiece.row != nextActor->row ||
-                    currentPiece.column != nextActor->column ||
-                    nextActor->disabledTurns != currentPiece.disabledTurns;
-                if (!actorWasUsed)
-                {
-                    continue;
-                }
-
-                for (const game_data::Piece& currentTarget : gameSnapshot.pieces)
-                {
-                    if (currentTarget.owner == currentPiece.owner)
-                    {
-                        continue;
-                    }
-
-                    const game_data::ActionResolution action = game_data::resolvePieceAction(
-                        gameSnapshot.pieces,
-                        gameSnapshot.holes,
-                        currentPiece,
-                        currentTarget.row,
-                        currentTarget.column);
-                    if (!action.legal || !action.attacks ||
-                        (action.targetId != currentTarget.id &&
-                         std::find(action.targetIds.begin(), action.targetIds.end(), currentTarget.id) == action.targetIds.end()))
-                    {
-                        continue;
-                    }
-
-                    const game_data::Piece* nextTarget = pieceByIdInSnapshot(nextSnapshot, currentTarget.id);
-                    const bool targetChanged = nextTarget == nullptr ||
-                        nextTarget->health < currentTarget.health ||
-                        nextTarget->disabledTurns != currentTarget.disabledTurns ||
-                        nextTarget->slowTurnsRemaining != currentTarget.slowTurnsRemaining ||
-                        nextTarget->owner != currentTarget.owner ||
-                        nextTarget->controlTurnsRemaining != currentTarget.controlTurnsRemaining;
-                    if (!targetChanged)
-                    {
-                        continue;
-                    }
-
-                    startPieceAttackAnimation(currentPiece.id, currentTarget.row, currentTarget.column);
-                    break;
-                }
-            }
+            addFloatingNumber(-currentPiece.health, currentPiece.row, currentPiece.column, 0, contactDelay);
         }
 
         audioSystem.transition(gameSnapshot, nextSnapshot, haveSnapshot);
@@ -6112,7 +6107,7 @@ int main(int argc, char** argv)
         displayedClockWarning.reset();
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         floatingNumberEffects.clear();
         pieceFidgetAnimations.clear();
         pieceKilledAnimations.clear();
@@ -6528,7 +6523,7 @@ int main(int argc, char** argv)
         displayedClockWarning.reset();
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         pieceFidgetAnimations.clear();
         pieceKilledAnimations.clear();
         dematerializeGhosts.clear();
@@ -6571,7 +6566,7 @@ int main(int argc, char** argv)
         snapshot.hand.reserve(cards.size());
         for (const card_data::Card& card : cards)
         {
-            game_data::GameCard playable = game_data::toGameCard(card);
+            game_data::GameCard playable = clientGameCard(card);
             playable.cost = 0;
             playable.heroCost = 0;
             snapshot.hand.push_back(std::move(playable));
@@ -6621,7 +6616,7 @@ int main(int argc, char** argv)
     };
 
     auto walkAnimTexture = [&](const std::string& walkAnimPath) -> sf::Texture* {
-        return textures.load(walkAnimPath);
+        return animationSheets.load(walkAnimPath);
     };
 
     auto pieceTokenPath = [](const game_data::Piece& piece) -> const std::string& {
@@ -6744,36 +6739,26 @@ int main(int argc, char** argv)
         sf::Vector2f anchor,
         float scale,
         sf::Color tint,
-        int walkFrame,
-        int idleFrame,
+        float actionProgress,
+        float idleProgress,
         int footprintWidth = 1,
         int footprintHeight = 1) {
         const auto target = pieceVisualTarget(
             tokenPath, anchor, scale, flipX, footprintWidth, footprintHeight);
 
-        auto drawAnimFrame = [&](const std::string& sheetPath, int frameCountValue, int frame) {
+        auto drawAnimFrame = [&](const std::string& sheetPath, int declaredFrames, float progress) {
             if (sf::Texture* sheet = walkAnimTexture(sheetPath))
             {
                 const sf::Vector2u sheetSize = sheet->getSize();
                 const int frameHeight = static_cast<int>(sheetSize.y);
-                const bool hasSquareCells =
-                    frameHeight > 0 &&
-                    sheetSize.x % static_cast<unsigned int>(frameHeight) == 0;
-                const int frameCount = hasSquareCells
-                    ? std::max(1, static_cast<int>(
-                          sheetSize.x / static_cast<unsigned int>(frameHeight)))
-                    : std::max(1, frameCountValue);
-                const int frameWidth = hasSquareCells
-                    ? frameHeight
-                    : static_cast<int>(
-                          sheetSize.x / static_cast<unsigned int>(frameCount));
+                const auto strip = animationStrip(sheetSize.x, sheetSize.y, declaredFrames);
+                const int frameWidth = strip.width;
                 if (frameWidth > 0 && frameHeight > 0)
                 {
-                    const int clampedFrame = std::clamp(frame, 0, frameCount - 1);
                     const sf::IntRect frameRect(
-                        {clampedFrame * frameWidth, 0},
+                        {strip.frameAt(progress) * frameWidth, 0},
                         {frameWidth, frameHeight});
-                    if (hasSquareCells &&
+                    if (strip.square &&
                         static_cast<float>(frameHeight) > AnimationLogicalFrameSize)
                     {
                         sf::Sprite sprite(*sheet);
@@ -6807,11 +6792,11 @@ int main(int argc, char** argv)
             return false;
         };
 
-        if (walkFrame >= 0 && !walkPath.empty() && drawAnimFrame(walkPath, walkAnimFrames, walkFrame))
+        if (actionProgress >= 0 && !walkPath.empty() && drawAnimFrame(walkPath, walkAnimFrames, actionProgress))
         {
             return true;
         }
-        if (idleFrame >= 0 && !idlePath.empty() && drawAnimFrame(idlePath, idleAnimFrames, idleFrame))
+        if (idleProgress >= 0 && !idlePath.empty() && drawAnimFrame(idlePath, idleAnimFrames, idleProgress))
         {
             return true;
         }
@@ -7690,14 +7675,14 @@ int main(int argc, char** argv)
         {
             if (card.title == title)
             {
-                return game_data::toGameCard(card);
+                return clientGameCard(card);
             }
         }
         for (const card_data::Card& card : cardLibrary)
         {
             if (card.title == title)
             {
-                return game_data::toGameCard(card);
+                return clientGameCard(card);
             }
         }
         return game_data::GameCard{};
@@ -8122,7 +8107,7 @@ int main(int argc, char** argv)
                     (target->hidden ? "a hidden " : "") + target->name;
                 anyTargetWasHidden = anyTargetWasHidden ||
                     (target->hidden && target->owner != attackerOwner);
-                startPieceAttackAnimation(attackerId, target->row, target->column);
+                startPieceAttackAnimation(attackerId, *target, target->owner == attackerOwner);
                 if (target->owner == attackerOwner)
                 {
                     healedTargetNames.push_back(targetName);
@@ -8746,7 +8731,7 @@ int main(int argc, char** argv)
                 const auto found = std::find_if(allCardLibrary.begin(), allCardLibrary.end(),
                     [&](const auto& card) { return card.title == title; });
                 if (found == allCardLibrary.end()) return std::nullopt;
-                return game_data::toGameCard(*found);
+                return clientGameCard(*found);
             });
         next.status = "Sandbox advanced timing to Player " + std::to_string(startingPlayer) + ".";
         commitSandboxSnapshot(std::move(next));
@@ -10132,7 +10117,7 @@ int main(int argc, char** argv)
         gameRewardText.clear();
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         pieceFidgetAnimations.clear();
         pieceKilledAnimations.clear();
         dematerializeGhosts.clear();
@@ -10505,7 +10490,7 @@ int main(int argc, char** argv)
         displayedClockWarning.reset();
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         floatingNumberEffects.clear();
         pieceFidgetAnimations.clear();
         pieceKilledAnimations.clear();
@@ -10521,7 +10506,7 @@ int main(int argc, char** argv)
             {
                 if (card.title == cardTitle)
                 {
-                    return game_data::toGameCard(card);
+                    return clientGameCard(card);
                 }
             }
             return game_data::GameCard{};
@@ -10722,7 +10707,7 @@ int main(int argc, char** argv)
     const auto finishSkippedStoryAnimations = [&]() {
         pieceMoveAnimations.clear();
         pieceAttackAnimations.clear();
-        pieceDamagedAnimations.clear();
+        pieceReactionAnimations.clear();
         pieceKilledAnimations.clear();
         floatingNumberEffects.clear();
     };
@@ -15028,7 +15013,7 @@ int main(int argc, char** argv)
                     "Capture setup error: packaged Hidden Camp fixture is missing.");
                 return;
             }
-            game_data::GameCard hiddenCamp = game_data::toGameCard(*packagedFixture);
+            game_data::GameCard hiddenCamp = clientGameCard(*packagedFixture);
             if (hiddenCamp.title != "Hidden Camp" || hiddenCamp.type != "Spell" ||
                 hiddenCamp.cost != 10 ||
                 hiddenCamp.imagePath != "cards/hiddenCamp.png" ||
@@ -15156,6 +15141,69 @@ int main(int argc, char** argv)
             displayedClockWarning = DisplayedClockWarning{
                 2, 60'000, matchClockNow() + std::chrono::seconds(4)};
         }
+        else if (screen == "game-attacks" || screen == "game-weapon-stances")
+        {
+            // At 60 Hz, --ui-capture-warmup=6/11/18/39 samples anticipation,
+            // contact, follow-through and the end of the fall, respectively.
+            seedCaptureMatch("midgame");
+            gameSnapshot.pieces.clear();
+            gameSnapshot.holes.fill(0);
+            gameSnapshot.boardMarkers.clear();
+            const auto exchange = [&](int row, int from, int to, int owner,
+                                      const char* actorName, const char* targetName,
+                                      bool friendly = false, bool lethal = false) {
+                const auto actor = packagedStoryCard(actorName);
+                const auto defender = packagedStoryCard(targetName);
+                if (!actor || !defender)
+                {
+                    failCaptureValidation("Missing game-attacks fixture card");
+                    return;
+                }
+                spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, owner, *actor, row, from, false);
+                const int actorId = gameSnapshot.pieces.back().id;
+                gameSnapshot.pieces.back().hasActed = true;
+                spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, friendly ? owner : 3 - owner,
+                    *defender, row, to, false);
+                auto& target = gameSnapshot.pieces.back();
+                startPieceAttackAnimation(actorId, target, friendly);
+                addFloatingNumber(friendly ? 1 : -1, row, to, 0, UnitContactSeconds);
+                if (lethal)
+                {
+                    target.health = 1;
+                    startPieceKilledAnimation(target, UnitContactSeconds);
+                    gameSnapshot.pieces.pop_back();
+                }
+                else if (!friendly)
+                {
+                    target.health = std::max(1, target.health - 1);
+                    startPieceDamagedAnimation(target, UnitContactSeconds);
+                }
+            };
+            if (screen == "game-weapon-stances")
+            {
+                const auto shooter = packagedStoryCard("Goblin Sharpshooter").value();
+                spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 1, shooter, 1, 2, false);
+                spawnSandboxPiece(gameSnapshot, nextSandboxPieceId, 2, shooter, 1, 5, false);
+                gameSnapshot.pieces[1].actionState = 1;
+                auto next = gameSnapshot;
+                next.pieces[0].actionState = 1;
+                next.pieces[1].actionState = 0;
+                commitLocalSnapshot(std::move(next));
+                if (pieceReactionAnimations.size() != 2)
+                    failCaptureValidation("Both gun transitions should be playing.");
+                exchange(3, 1, 2, 1, "Blackthorn Alchemist", "Mog", true);
+                exchange(3, 6, 5, 2, "Blackthorn Alchemist", "Warden");
+                exchange(6, 2, 5, 1, "Blackthorn Foreman", "Fizzlewick Gearwright");
+            }
+            else
+            {
+                exchange(1, 1, 3, 1, "Reed Baelstone", "Bull Gator");
+                exchange(1, 6, 5, 2, "Sun Sprite", "Dusk Harvester", true);
+                exchange(4, 1, 2, 1, "Starbloom Knight", "Braun Stonefist");
+                exchange(4, 6, 4, 2, "Juniper Flash", "Blackthorn Lumberjack");
+                exchange(6, 3, 4, 1, "Mog", "Bog Spearman", false, true);
+            }
+        }
         else if (screen == "game-damage")
         {
             seedCaptureMatch("midgame");
@@ -15181,7 +15229,7 @@ int main(int argc, char** argv)
                     failCaptureValidation("Missing sample Undead Unit for the scrolled grid.");
                     return;
                 }
-                gameSnapshot.raiseUndeadChoices.push_back(game_data::toGameCard(*card));
+                gameSnapshot.raiseUndeadChoices.push_back(clientGameCard(*card));
             }
             foresightChoiceRowOffset = 1;
             const CardChoiceLayout layout(pendingCardChoices().size());
@@ -16287,6 +16335,8 @@ int main(int argc, char** argv)
             !captureRequest && window.hasFocus());
         const float deltaTime = captureRequest ? 1.0f / 60.0f : clock.restart().asSeconds();
         animationTime += deltaTime;
+        if (currentState == GameState::Game && haveSnapshot && !captureRequest)
+            animationSheets.update();
         audioSystem.setAmbient(currentState == GameState::StorySelect ||
             currentState == GameState::StoryMissionSelect || currentState == GameState::StoryIntro ||
             currentState == GameState::Conquest || (currentState == GameState::Game && storyMode));

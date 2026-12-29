@@ -4,6 +4,7 @@
 #include "client_ui.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -12,6 +13,88 @@
 
 namespace bayou::client
 {
+
+namespace
+{
+sf::Image decodeAnimation(const std::string& path)
+{
+    sf::Image image;
+    const auto file = resolveAssetPath(path);
+    if (file) (void)image.loadFromFile(*file);
+    return image;
+}
+} // namespace
+
+sf::Texture* AnimationStore::store(const std::string& key, const sf::Image& image)
+{
+    const auto size = image.getSize();
+    const auto cost = static_cast<std::size_t>(size.x) * size.y * 4u;
+    constexpr std::size_t budget = 256u * 1024u * 1024u;
+    while (!sheets.empty() && (bytes + cost > budget || sheets.size() >= 128))
+    {
+        const auto oldest = std::min_element(sheets.begin(), sheets.end(),
+            [](const auto& a, const auto& b) { return a.second.used < b.second.used; });
+        bytes -= oldest->second.bytes;
+        sheets.erase(oldest);
+    }
+    auto texture = std::make_unique<sf::Texture>();
+    if (cost == 0 || !texture->loadFromImage(image))
+    {
+        sheets.emplace(key, Entry{nullptr, 0, ++serial});
+        return nullptr;
+    }
+    texture->setSmooth(true);
+    bytes += cost;
+    return sheets.emplace(key, Entry{std::move(texture), cost, ++serial}).first->second.texture.get();
+}
+
+sf::Texture* AnimationStore::load(const std::string& path)
+{
+    if (path.empty()) return nullptr;
+    if (auto found = sheets.find(path); found != sheets.end())
+    {
+        found->second.used = ++serial;
+        return found->second.texture.get();
+    }
+    // An immediate action may beat the prefetch. Decode a different key
+    // directly rather than blocking on unrelated work.
+    if (pending.valid() && decoding == path) return store(path, pending.get());
+    return store(path, decodeAnimation(path));
+}
+
+void AnimationStore::resetQueue()
+{
+    queue.clear();
+    requested.clear();
+}
+
+void AnimationStore::preload(const std::string& path)
+{
+    // Queue at most one pass over a match's art. Repeated snapshots must
+    // never bring an evicted animation straight back into the cache.
+    if (!path.empty() && requested.insert(path).second && !sheets.contains(path))
+        queue.push_back(path);
+}
+
+void AnimationStore::update()
+{
+    // Decode PNGs off-thread, but perform at most one upload per frame on
+    // the render thread with the window's OpenGL context.
+    if (pending.valid())
+    {
+        if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        auto image = pending.get();
+        if (requested.contains(decoding)) store(decoding, image);
+    }
+    while (!queue.empty())
+    {
+        decoding = std::move(queue.front());
+        queue.pop_front();
+        if (sheets.contains(decoding)) continue;
+        pending = std::async(std::launch::async, decodeAnimation, decoding);
+        break;
+    }
+}
 
 sf::Texture* TextureStore::load(const std::string& assetPath)
 {

@@ -44,8 +44,6 @@ constexpr float AttackAnimationDurationSeconds = 0.42f;
 constexpr float PieceReactionAnimationDurationSeconds = 0.55f;
 constexpr float DematerializeBlinkSeconds = 3.0f;
 constexpr float DematerializeBlinkPeriodSeconds = 0.5f;
-constexpr float AttackLungePixels = 18.0f;
-constexpr float AttackShakePixels = 4.0f;
 constexpr float Pi = 3.14159265358979323846f;
 
 // The match screen's slice of the shared steel-and-swamp palette. Prefixed to

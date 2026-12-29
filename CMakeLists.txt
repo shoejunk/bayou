@@ -106,7 +106,6 @@ if(BAYOU_BUILD_CLIENTS)
         COMMENT "Embedding client source provenance"
         VERBATIM)
     add_dependencies(client client_build_identity)
-    target_include_directories(client PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
     target_sources(client
         PUBLIC
@@ -116,6 +115,7 @@ if(BAYOU_BUILD_CLIENTS)
             src/client/card_editor_assets.cpp
             src/client/client_board_layout.cpp
             src/client/client_card_text.cpp
+            src/client/client_combat_effects.cpp
             src/client/client_config.cpp
             src/client/client_display.cpp
             src/client/client_sandbox.cpp
@@ -151,6 +151,10 @@ if(BAYOU_BUILD_CLIENTS)
         target_link_libraries(client PRIVATE Crypt32)
     endif()
     set_target_properties(client PROPERTIES OUTPUT_NAME "SteamTactics")
+
+    # Offline sprite authoring. Shipping builds use the baked PNGs directly.
+    add_executable(unitmotion EXCLUDE_FROM_ALL tools/unit_motion/render.cpp)
+    target_link_libraries(unitmotion PRIVATE SFML::Graphics)
 
     add_executable(audiotest src/audiotest/main.cpp src/client/client_audio_plan.cpp)
     target_link_libraries(audiotest PRIVATE fmt::fmt SFML::System SFML::Network)
@@ -191,6 +195,22 @@ if(BAYOU_BUILD_CLIENTS)
         PRIVATE fmt::fmt SFML::System SFML::Network bayou_transport)
     target_compile_definitions(
         storylivecatalogtest PRIVATE BAYOU_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+    # Derive counts from the shipped art even when the card service still
+    # describes an older revision. No image decoder or asset tree on servers.
+    add_custom_target(client_animation_frames
+        COMMAND "${CMAKE_COMMAND}"
+            "-DASSET_DIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/animations"
+            "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/generated/unit_animation_frames.inc"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateAnimationFrames.cmake"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/unit_animation_frames.inc"
+        COMMENT "Indexing unit animation sheets"
+        VERBATIM)
+    foreach(target client storymodetest storylivecatalogtest)
+        add_dependencies(${target} client_animation_frames)
+        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    endforeach()
+
     add_custom_command(TARGET storylivecatalogtest POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/client_debug.cfg"

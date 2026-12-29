@@ -21,18 +21,11 @@
             sf::Texture* texture = animated ? walkAnimTexture(path) : textures.load(path);
             if (!texture) return std::nullopt;
             const auto dimensions = texture->getSize();
-            const unsigned int declaredFrameCount =
-                static_cast<unsigned int>(std::max(1, frames));
-            const bool hasSquareCells = animated && dimensions.y > 0 &&
-                dimensions.x % dimensions.y == 0;
-            const unsigned int frameCount = hasSquareCells
-                ? std::max(1u, dimensions.x / dimensions.y)
-                : declaredFrameCount;
-            const unsigned int frameWidth = hasSquareCells
-                ? dimensions.y
-                : dimensions.x / frameCount;
+            const auto strip = animationStrip(dimensions.x, dimensions.y, frames);
+            const int frameCount = animated ? strip.frames : 1;
+            const int frameWidth = animated ? strip.width : static_cast<int>(dimensions.x);
             if (frameWidth == 0 || dimensions.y == 0) return std::nullopt;
-            const bool usesLogicalFrameSize = hasSquareCells &&
+            const bool usesLogicalFrameSize = animated && strip.square &&
                 static_cast<float>(dimensions.y) > AnimationLogicalFrameSize;
             const float sourceWidth = usesLogicalFrameSize
                 ? AnimationLogicalFrameSize

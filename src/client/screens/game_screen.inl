@@ -2472,6 +2472,7 @@
                                      badge.dimmed, font, badge.hero);
             }
         };
+        std::vector<CombatEffect> combatEffects;
         const auto drawPieceLayer = [&](bool foregroundOnly) {
         for (const game_data::Piece* piecePtr : pieceDrawOrder)
         {
@@ -2490,16 +2491,18 @@
                 piece.owner);
             float pieceScale = cell.depthScale;
             bool isMoving = false;
-            float walkAnimationElapsed = 0.0f;
+            float walkProgress = -1.f;
             float attackAnimationProgress = -1.0f;
-            std::optional<sf::Vector2f> attackImpactAnchor;
+            const std::string* attackSheet = nullptr;
+            bool faceLeft = piece.owner == 2;
             if (const auto animation = pieceMoveAnimations.find(piece.id); animation != pieceMoveAnimations.end())
             {
-                walkAnimationElapsed = std::max(0.0f, animationTime - animation->second.startTime);
-                const float progress = std::min(walkAnimationElapsed / animation->second.duration, 1.0f);
+                const float elapsed = std::max(0.0f, animationTime - animation->second.startTime);
+                const float progress = std::min(elapsed / animation->second.duration, 1.0f);
                 if (progress < 1.0f)
                 {
                     isMoving = true;
+                    walkProgress = progress;
                     const BoardCellMetrics startCell = boardCellMetricsForViewer(
                         animation->second.fromRow, animation->second.fromColumn, boardSnapshot.yourPlayer);
                     const BoardCellMetrics endCell = boardCellMetricsForViewer(
@@ -2563,29 +2566,32 @@
                 const float progress = std::min(attackElapsed / animation->second.duration, 1.0f);
                 if (progress < 1.0f)
                 {
-                    const BoardCellMetrics targetCell = boardCellMetricsForViewer(
-                        animation->second.targetRow,
-                        animation->second.targetColumn,
-                        boardSnapshot.yourPlayer);
-                    const sf::Vector2f targetAnchor = boardCellAnchor(targetCell);
-                    attackImpactAnchor = targetAnchor;
+                    const auto& swing = animation->second;
+                    const auto targetCell = boardCellMetricsForViewer(
+                        swing.targetRow, swing.targetColumn, boardSnapshot.yourPlayer);
+                    const auto targetAnchor = boardFootprintAnchor(swing.targetRow, swing.targetColumn,
+                        swing.targetWidth, swing.targetHeight, boardSnapshot.yourPlayer);
+                    const auto toward = targetAnchor - anchor;
+                    attackSheet = &swing.sheet;
+                    const auto* art = attackArt(*attackSheet);
+                    // A vertical attack keeps the resting facing on the perspective board.
+                    if (std::abs(toward.x) > CellSize * .25f * pieceScale)
+                        faceLeft = (toward.x < 0.f) != (art && art->strikesLeft);
+                    anchor += attackOffset(art, toward, progress, pieceScale);
                     attackAnimationProgress = progress;
-
-                    const float dx = targetAnchor.x - anchor.x;
-                    const float dy = targetAnchor.y - anchor.y;
-                    const float distance = std::sqrt(dx * dx + dy * dy);
-                    if (distance > 0.001f)
+                    if (!foregroundOnly)
                     {
-                        const float lunge = std::sin(progress * Pi) * AttackLungePixels * pieceScale;
-                        const float shake = std::sin(progress * Pi * 6.0f) *
-                            AttackShakePixels * pieceScale * (1.0f - progress);
-                        const sf::Vector2f lungeOffset{
-                            dx / distance * lunge,
-                            dy / distance * lunge + shake};
-                        anchor += lungeOffset;
-                        baseCenter += lungeOffset;
-                        healthBadgeCenter += lungeOffset;
-                        pieceScale *= 1.0f + 0.045f * std::sin(progress * Pi);
+                        const auto box = pieceVisualTarget(pieceTokenPath(piece), anchor,
+                            pieceScale, faceLeft, piece.width, piece.height);
+                        const float unit = std::min(box.size.x, box.size.y) / AnimationLogicalFrameSize;
+                        const sf::Vector2f port = art ? sf::Vector2f{art->x - 128.f, art->y - 128.f}
+                                                     : sf::Vector2f{50.f, 0.f};
+                        const auto origin = box.position + box.size * .5f +
+                            sf::Vector2f{faceLeft ? -port.x : port.x, port.y} * unit;
+                        const auto victim = pieceTargetRect(targetAnchor, targetCell.depthScale,
+                            false, swing.targetWidth, swing.targetHeight);
+                        const sf::Vector2f impact = {targetAnchor.x, victim.position.y + victim.size.y * .58f};
+                        combatEffects.push_back({art, origin, impact, targetCell.depthScale, progress, swing.friendly});
                     }
                 }
                 else
@@ -2608,7 +2614,7 @@
             const std::string& walkPath = pieceWalkAnimPath(piece);
             const std::string& tokenPath = pieceTokenPath(piece);
             const bool usesState1Token = game_data::pieceUsesState1Token(piece);
-            sf::Color pieceTint = pieceUnavailable
+            sf::Color pieceTint = pieceUnavailable && attackAnimationProgress < 0.f
                 ? sf::Color(150, 150, 150, 215)
                 : sf::Color::White;
             if (piece.hidden)
@@ -2627,55 +2633,36 @@
                 window.draw(glow);
                 pieceTint.a = 132;
             }
-            int walkFrame = -1;
-            int idleFrame = -1;
+            float idleProgress = -1.f;
             const std::string* reactionPath = nullptr;
             int reactionFrames = 1;
-            int reactionFrame = -1;
-            if (isMoving)
+            float reactionProgress = -1.f;
+            if (!isMoving && !usesState1Token && !piece.idleAnimPath.empty())
             {
-                const int walkFrameCount = std::max(1, piece.walkAnimFrames);
-                const float loopProgress =
-                    std::fmod(walkAnimationElapsed, WalkAnimationLoopSeconds) /
-                    WalkAnimationLoopSeconds;
-                walkFrame = std::min(
-                    static_cast<int>(loopProgress * static_cast<float>(walkFrameCount)),
-                    walkFrameCount - 1);
+                // Stable per-piece offsets keep flocks from beating in unison.
+                const float phase = (static_cast<unsigned>(piece.id) * 137u % 359u) / 359.f;
+                idleProgress = std::fmod(animationTime / WalkAnimationLoopSeconds + phase, 1.f);
             }
-            else if (!usesState1Token && !piece.idleAnimPath.empty())
+            if (attackSheet && !attackSheet->empty())
             {
-                const int idleFrameCount = std::max(1, piece.idleAnimFrames);
-                const float loopProgress =
-                    std::fmod(animationTime, WalkAnimationLoopSeconds) /
-                    WalkAnimationLoopSeconds;
-                idleFrame = std::min(
-                    static_cast<int>(loopProgress * static_cast<float>(idleFrameCount)),
-                    idleFrameCount - 1);
+                reactionPath = attackSheet;
+                reactionFrames = piece.attackAnimFrames;
+                reactionProgress = attackAnimationProgress;
             }
-            if (attackAnimationProgress >= 0.0f && !piece.attackAnimPath.empty())
+            else if (const auto animation = pieceReactionAnimations.find(piece.id);
+                     animation != pieceReactionAnimations.end())
             {
-                reactionPath = &piece.attackAnimPath;
-                reactionFrames = std::max(1, piece.attackAnimFrames);
-                reactionFrame = std::min(
-                    static_cast<int>(attackAnimationProgress * static_cast<float>(reactionFrames)),
-                    reactionFrames - 1);
-            }
-            else if (const auto animation = pieceDamagedAnimations.find(piece.id);
-                     animation != pieceDamagedAnimations.end())
-            {
-                const float elapsed = std::max(0.0f, animationTime - animation->second.startTime);
+                const float elapsed = animationTime - animation->second.startTime;
                 const float progress = std::min(elapsed / animation->second.duration, 1.0f);
-                if (progress < 1.0f && !piece.damagedAnimPath.empty())
+                if (progress >= 1.f || animation->second.path.empty())
                 {
-                    reactionPath = &piece.damagedAnimPath;
-                    reactionFrames = std::max(1, piece.damagedAnimFrames);
-                    reactionFrame = std::min(
-                        static_cast<int>(progress * static_cast<float>(reactionFrames)),
-                        reactionFrames - 1);
+                    pieceReactionAnimations.erase(piece.id);
                 }
-                else
+                else if (progress >= 0.f)
                 {
-                    pieceDamagedAnimations.erase(piece.id);
+                    reactionPath = &animation->second.path;
+                    reactionFrames = std::max(1, animation->second.frames);
+                    reactionProgress = progress;
                 }
             }
             else if (!isMoving && !usesState1Token)
@@ -2691,9 +2678,7 @@
                     {
                         reactionPath = &piece.fidgetAnimPath;
                         reactionFrames = std::max(1, piece.fidgetAnimFrames);
-                        reactionFrame = std::min(
-                            static_cast<int>(progress * static_cast<float>(reactionFrames)),
-                            reactionFrames - 1);
+                        reactionProgress = progress;
                     }
                 }
             }
@@ -2791,14 +2776,14 @@
                 reactionPath ? *reactionPath : walkPath,
                 usesState1Token ? "" : piece.idleAnimPath,
                 pieceBasePath(piece),
-                piece.owner == 2,
+                faceLeft,
                 reactionPath ? reactionFrames : piece.walkAnimFrames,
                 piece.idleAnimFrames,
                 anchor,
                 pieceScale,
                 pieceTint,
-                reactionPath ? reactionFrame : walkFrame,
-                reactionPath ? -1 : idleFrame,
+                reactionPath ? reactionProgress : walkProgress,
+                reactionPath ? -1.f : idleProgress,
                 piece.width,
                 piece.height);
             if (!drewPiece)
@@ -2809,37 +2794,6 @@
                 cameoTint.a = pieceTint.a;
                 drawPieceCameo(anchor, pieceScale, piece.owner, piece.imagePath, cameoTint);
                 drewPiece = true;
-            }
-            if (!foregroundOnly && attackImpactAnchor &&
-                attackAnimationProgress >= 0.22f && attackAnimationProgress <= 0.78f)
-            {
-                const float flashProgress = (attackAnimationProgress - 0.22f) / 0.56f;
-                const float flash = std::sin(flashProgress * Pi);
-                const float radius = (10.0f + 11.0f * flash) * pieceScale;
-                const auto alpha = static_cast<std::uint8_t>(std::clamp(210.0f * flash, 0.0f, 210.0f));
-                sf::CircleShape ring(radius);
-                ring.setPosition({attackImpactAnchor->x - radius, attackImpactAnchor->y - radius});
-                ring.setFillColor(sf::Color::Transparent);
-                ring.setOutlineThickness(std::max(2.0f, 3.0f * pieceScale));
-                ring.setOutlineColor(sf::Color(255, 228, 126, alpha));
-                window.draw(ring);
-
-                const sf::Vector2f slashSize{
-                    std::max(18.0f, radius * 1.45f),
-                    std::max(2.0f, 4.0f * pieceScale)};
-                sf::RectangleShape slashA(slashSize);
-                slashA.setOrigin({slashSize.x * 0.5f, slashSize.y * 0.5f});
-                slashA.setPosition(*attackImpactAnchor);
-                slashA.setRotation(sf::degrees(45.0f));
-                slashA.setFillColor(sf::Color(255, 246, 188, alpha));
-                window.draw(slashA);
-
-                sf::RectangleShape slashB(slashSize);
-                slashB.setOrigin({slashSize.x * 0.5f, slashSize.y * 0.5f});
-                slashB.setPosition(*attackImpactAnchor);
-                slashB.setRotation(sf::degrees(-45.0f));
-                slashB.setFillColor(sf::Color(255, 202, 102, alpha));
-                window.draw(slashB);
             }
             if (!foregroundOnly && (!sceneSnapshot || showPreviewHealth))
             {
@@ -2880,6 +2834,7 @@
         drawPieceLayer(false);
         if (sceneSnapshot || (drawStoryMode && !storyPopupPanels.empty()))
         {
+            for (const auto& effect : combatEffects) drawCombatEffect(window, effect);
             paintHealth();
             if (sceneSnapshot) return;
             const bool docked = drawStorySpeechBubble(storyPopupPanels[storyPopupPage],
@@ -2891,8 +2846,8 @@
 
         for (auto animation = pieceKilledAnimations.begin(); animation != pieceKilledAnimations.end();)
         {
-            const float elapsed = std::max(0.0f, animationTime - animation->startTime);
-            const float progress = std::min(elapsed / animation->duration, 1.0f);
+            const float elapsed = animationTime - animation->startTime;
+            const float progress = std::clamp(elapsed / animation->duration, 0.f, 1.f);
             if (progress >= 1.0f)
             {
                 animation = pieceKilledAnimations.erase(animation);
@@ -2920,17 +2875,14 @@
                 killedPiece.height,
                 boardSnapshot.yourPlayer,
                 killedPiece.owner);
-            const int killedFrameCount = std::max(1, killedPiece.killedAnimFrames);
-            const int killedFrame = std::min(
-                static_cast<int>(progress * static_cast<float>(killedFrameCount)),
-                killedFrameCount - 1);
             sf::Color tint = sf::Color::White;
-            tint.a = static_cast<std::uint8_t>(std::clamp(255.0f * (1.0f - progress * 0.35f), 0.0f, 255.0f));
+            const float fade = std::clamp((1.f - progress) / .36f, 0.f, 1.f);
+            tint.a = static_cast<std::uint8_t>(255.f * fade * fade * (3.f - 2.f * fade));
             // The plinth fades out with the piece standing on it.
             drawPieceBase(
                 window,
                 baseCenter,
-                cell.depthScale * (1.0f - progress * 0.2f),
+                cell.depthScale * (1.0f - progress * 0.2f) * fade,
                 killedPiece.owner,
                 true,
                 static_cast<float>(killedPiece.width),
@@ -2948,7 +2900,7 @@
                 anchor,
                 cell.depthScale,
                 tint,
-                killedFrame,
+                elapsed < 0.f ? -1.f : progress,
                 -1,
                 killedPiece.width,
                 killedPiece.height);
@@ -2960,9 +2912,11 @@
                         anchor, cell.depthScale, false, killedPiece.width, killedPiece.height), tint);
                 }
             }
-            queueHealth(healthBadgeCenter, cell.depthScale * (1.0f - progress * 0.2f), killedPiece, 0, true);
+            if (fade > .75f)
+                queueHealth(healthBadgeCenter, cell.depthScale, killedPiece, elapsed < 0.f ? killedPiece.health : 0, true);
             ++animation;
         }
+        for (const auto& effect : combatEffects) drawCombatEffect(window, effect);
 
         // An enemy piece that just dematerialized blinks in place for a few
         // seconds, then is not drawn at all — wherever it moves stays secret.
@@ -3566,6 +3520,11 @@
         for (auto effect = floatingNumberEffects.begin(); effect != floatingNumberEffects.end();)
         {
             const float elapsed = animationTime - effect->startTime;
+            if (elapsed < 0.f)
+            {
+                ++effect;
+                continue;
+            }
             const float progress = std::clamp(elapsed / effect->duration, 0.0f, 1.0f);
             if (progress >= 1.0f)
             {

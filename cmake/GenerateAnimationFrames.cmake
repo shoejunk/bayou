@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.28)
+
+# The PNG IHDR stores big-endian width and height at bytes 16..23.
+# file(CONFIGURE) leaves the timestamp alone when the index is unchanged.
+file(GLOB sheets RELATIVE "${ASSET_DIR}" "${ASSET_DIR}/*.png")
+list(SORT sheets)
+set(entries "")
+foreach(sheet IN LISTS sheets)
+    file(READ "${ASSET_DIR}/${sheet}" header LIMIT 24 HEX)
+    if(NOT header MATCHES "^89504e470d0a1a0a0000000d49484452")
+        message(FATAL_ERROR "Invalid animation PNG: ${sheet}")
+    endif()
+    string(SUBSTRING "${header}" 32 8 width)
+    string(SUBSTRING "${header}" 40 8 height)
+    math(EXPR remainder "0x${width} % 0x${height}")
+    if(remainder EQUAL 0)
+        math(EXPR frames "0x${width} / 0x${height}")
+        string(APPEND entries "    {\"animations/${sheet}\", ${frames}},\n")
+    endif()
+endforeach()
+file(CONFIGURE OUTPUT "${OUTPUT_FILE}" CONTENT "@entries@" @ONLY)

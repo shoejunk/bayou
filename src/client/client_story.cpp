@@ -1,4 +1,5 @@
 #include "client_story.hpp"
+#include "client_animation.hpp"
 #include "client_story_cards.hpp"
 
 #include <algorithm>
@@ -73,11 +74,11 @@ std::optional<game_data::GameCard> resolveStoryCardDefinition(
 
     if (const card_data::Card* card = findAuthoritative(primaryAuthoritativeCards))
     {
-        return game_data::toGameCard(*card);
+        return clientGameCard(*card);
     }
     if (const card_data::Card* card = findAuthoritative(secondaryAuthoritativeCards))
     {
-        return game_data::toGameCard(*card);
+        return clientGameCard(*card);
     }
     if (mode == StoryCardResolutionMode::AllowPackagedFixtureFallback)
     {
